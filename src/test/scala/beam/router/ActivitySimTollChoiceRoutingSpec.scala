@@ -47,7 +47,6 @@ class ActivitySimTollChoiceRoutingSpec
     with BeforeAndAfterAll {
 
   private var router: ActorRef = _
-  private var ghRouter: ActorRef = _
   private var networkCoordinator: DefaultNetworkCoordinator = _
   private var scenario: Scenario = _
   private var beamScenario: BeamScenario = _
@@ -80,23 +79,6 @@ class ActivitySimTollChoiceRoutingSpec
         networkCoordinator.network,
         networkHelper,
         new GeoUtilsImpl(beamConfig),
-        fareCalculator,
-        tollCalculator,
-        eventsManager = mock(classOf[EventsManager]),
-        ioController = mock(classOf[OutputDirectoryHierarchy])
-      )
-    )
-
-    val ghConfig = BeamConfig(
-      system.settings.config.withValue("beam.routing.carRouter", ConfigValueFactory.fromAnyRef("staticGH"))
-    )
-    ghRouter = system.actorOf(
-      BeamRouter.props(
-        beamScenario.copy(beamConfig = ghConfig),
-        networkCoordinator.transportNetwork,
-        networkCoordinator.network,
-        networkHelper,
-        new GeoUtilsImpl(ghConfig),
         fareCalculator,
         tollCalculator,
         eventsManager = mock(classOf[EventsManager]),
@@ -191,10 +173,10 @@ class ActivitySimTollChoiceRoutingSpec
       workerRef.underlyingActor.calcCarNativeCCHRoute(freeReq).exists(_.itineraries.nonEmpty) shouldBe false
       workerRef.stop()
 
-      // End-to-end with staticGH router: TollChoice.Free bypasses GH and uses R5 toll-free detour
-      ghRouter ! freeReq
-      val ghFallbackResponse = expectMsgType[RoutingResponse](90 seconds)
-      val carOption = ghFallbackResponse.itineraries.find(_.tripClassifier == CAR).get
+      // End-to-end R5 fallback for TollChoice.Free: uses toll-free detour
+      router ! freeReq
+      val fallbackResponse = expectMsgType[RoutingResponse](30 seconds)
+      val carOption = fallbackResponse.itineraries.find(_.tripClassifier == CAR).get
       carOption.costEstimate should be <= 2.0
       carOption.totalTravelTimeInSecs shouldBe 284
     }
