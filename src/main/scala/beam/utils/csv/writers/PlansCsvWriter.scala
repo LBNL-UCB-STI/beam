@@ -215,7 +215,7 @@ object PlansCsvWriter extends ScenarioCsvWriter {
       legRouteTravelTime  | Leg route travel time (equals to leg travel time)
       legRouteDistance    | Leg route distance
       legRouteLinks       | List of leg route link ids
-      tollChoice          | Optional toll choice (free | toll)
+      tollChoice          | Optional toll choice (free or toll)
       """
     )
   }

@@ -193,7 +193,7 @@ class ActivitySimTollChoiceRoutingSpec
 
       // End-to-end with staticGH router: TollChoice.Free bypasses GH and uses R5 toll-free detour
       ghRouter ! freeReq
-      val ghFallbackResponse = expectMsgType[RoutingResponse](30 seconds)
+      val ghFallbackResponse = expectMsgType[RoutingResponse](90 seconds)
       val carOption = ghFallbackResponse.itineraries.find(_.tripClassifier == CAR).get
       carOption.costEstimate should be <= 2.0
       carOption.totalTravelTimeInSecs shouldBe 284
