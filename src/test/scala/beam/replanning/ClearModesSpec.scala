@@ -137,5 +137,26 @@ class ClearModesSpec extends AnyWordSpec with Matchers {
       BeamScoringFunctionFactory.updateRealizedLegs(person, Vector(makeTrip(BeamMode.WALK), makeTrip(BeamMode.CAR)))
       TollChoice.fromLeg(legs(0)) shouldBe None
     }
+
+    "sync leg attributes (including toll_choice, trip_id, tour_id, vehicles) onto experiencedPlan legs when leg counts match" in {
+      val (person, _) = createPersonWithCarPlan("p_exp_sync", TollChoice.Free)
+      val (expPerson, _) = createPersonWithCarPlan("p_exp_sync_target", TollChoice.Toll)
+      val expPlan = expPerson.getSelectedPlan
+      val selectedLegs = person.getSelectedPlan.getPlanElements.asScala.collect { case l: Leg => l }.toVector
+      val expLegs = expPlan.getPlanElements.asScala.collect { case l: Leg => l }.toVector
+
+      selectedLegs(0).getAttributes.putAttribute("trip_id", "trip-1")
+      selectedLegs(0).getAttributes.putAttribute("tour_id", "tour-1")
+      selectedLegs(0).getAttributes.putAttribute("vehicles", "veh-1")
+      TollChoice.clearFromLeg(selectedLegs(1))
+      expLegs.foreach(TollChoice.clearFromLeg)
+
+      BeamScoringFunctionFactory.syncLegAttributesToExperiencedPlan(selectedLegs, Some(expPlan))
+      TollChoice.fromLeg(expLegs(0)) shouldBe Some(TollChoice.Free)
+      expLegs(0).getAttributes.getAttribute("trip_id") shouldBe "trip-1"
+      expLegs(0).getAttributes.getAttribute("tour_id") shouldBe "tour-1"
+      expLegs(0).getAttributes.getAttribute("vehicles") shouldBe "veh-1"
+      TollChoice.fromLeg(expLegs(1)) shouldBe None
+    }
   }
 }

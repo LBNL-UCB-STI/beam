@@ -14,11 +14,11 @@ import beam.utils.{FileUtils, OutputDataDescriptor}
 import com.typesafe.scalalogging.LazyLogging
 import org.apache.commons.lang3.math.NumberUtils
 import org.matsim.api.core.v01.events.{Event, PersonArrivalEvent}
-import org.matsim.api.core.v01.population.{Activity, Leg, Person}
+import org.matsim.api.core.v01.population.{Activity, Leg, Person, Plan}
 import org.matsim.core.controler.OutputDirectoryHierarchy
 import org.matsim.core.controler.events.IterationEndsEvent
 import org.matsim.core.controler.listener.IterationEndsListener
-import org.matsim.core.scoring.{ScoringFunction, ScoringFunctionFactory}
+import org.matsim.core.scoring.{ExperiencedPlansService, ScoringFunction, ScoringFunctionFactory}
 
 import javax.inject.{Inject, Singleton}
 import scala.collection.JavaConverters._
@@ -27,7 +27,8 @@ import scala.collection.mutable
 @Singleton
 class BeamScoringFunctionFactory @Inject() (
   beamServices: BeamServices,
-  beamConfigChangesObservable: BeamConfigChangesObservable
+  beamConfigChangesObservable: BeamConfigChangesObservable,
+  experiencedPlansService: ExperiencedPlansService
 ) extends ScoringFunctionFactory
     with IterationEndsListener
     with BeamConfigChangesObserver
@@ -141,6 +142,10 @@ class BeamScoringFunctionFactory @Inject() (
           .putAttribute("scores", MapStringDouble(Map("NA" -> Double.NaN)))
 
         val effectivePersonLegs = BeamScoringFunctionFactory.updateRealizedLegs(person, trips)
+        BeamScoringFunctionFactory.syncLegAttributesToExperiencedPlan(
+          effectivePersonLegs,
+          Option(experiencedPlansService).flatMap(service => Option(service.getExperiencedPlans.get(person.getId)))
+        )
 
         // TODO: Factor in ivt multipliers from ASim to downweight extra time on transit:
 //        ivt_cost_multiplier: 0.6
@@ -455,6 +460,27 @@ object BeamScoringFunctionFactory extends OutputDataDescriptor with LazyLogging 
     }
     person.getSelectedPlan.getAttributes.putAttribute("beamRealizedUpdated", true)
     effectivePersonLegs
+  }
+
+  def syncLegAttributesToExperiencedPlan(
+    selectedLegs: Seq[Leg],
+    maybeExperiencedPlan: Option[Plan]
+  ): Unit = {
+    maybeExperiencedPlan.foreach { experiencedPlan =>
+      val experiencedLegs = experiencedPlan.getPlanElements.asScala.collect { case leg: Leg => leg }
+      if (selectedLegs.size == experiencedLegs.size) {
+        selectedLegs.zip(experiencedLegs).foreach { case (selLeg, expLeg) =>
+          Option(selLeg.getAttributes).foreach { attrs =>
+            attrs.getAsMap.asScala.foreach { case (k, v) =>
+              expLeg.getAttributes.putAttribute(k, v)
+            }
+          }
+          if (TollChoice.fromLeg(selLeg).isEmpty) {
+            TollChoice.clearFromLeg(expLeg)
+          }
+        }
+      }
+    }
   }
 
   /**
