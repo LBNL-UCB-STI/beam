@@ -1,8 +1,11 @@
 package beam.replanning
 
+import beam.agentsim.agents.vehicles.BeamVehicleType
 import beam.replanning.utilitybased.{ChainBasedTourVehicleAllocator, ChangeModeForTour}
 import beam.router.Modes.BeamMode
 import beam.router.TollChoice
+import beam.router.model.{BeamLeg, BeamPath, EmbodiedBeamLeg, EmbodiedBeamTrip}
+import beam.scoring.BeamScoringFunctionFactory
 import beam.sim.config.BeamConfig
 import beam.sim.{BeamScenario, BeamServices}
 import beam.utils.TestConfigUtils.testConfig
@@ -102,6 +105,37 @@ class ClearModesSpec extends AnyWordSpec with Matchers {
       legs.foreach { leg =>
         TollChoice.fromLeg(leg) shouldBe None
       }
+    }
+  }
+
+  "BeamScoringFunctionFactory.updateRealizedLegs" should {
+    def makeTrip(mode: BeamMode): EmbodiedBeamTrip =
+      EmbodiedBeamTrip(
+        Vector(
+          EmbodiedBeamLeg(
+            beamLeg = BeamLeg(startTime = 28800, mode = mode, duration = 300, travelPath = BeamPath.empty),
+            beamVehicleId = Id.createVehicleId("v1"),
+            beamVehicleTypeId = Id.create("CAR", classOf[BeamVehicleType]),
+            asDriver = true,
+            cost = 0.0,
+            unbecomeDriverOnCompletion = true
+          )
+        )
+      )
+
+    "clear toll_choice when realized mode differs from prior mode or prior mode was empty, and preserve when unchanged" in {
+      val (person, _) = createPersonWithCarPlan("p_realized", TollChoice.Toll)
+      val legs = person.getSelectedPlan.getPlanElements.asScala.collect { case l: Leg => l }.toVector
+      legs(1).setMode("")
+
+      val trips = Vector(makeTrip(BeamMode.CAR), makeTrip(BeamMode.CAR))
+      BeamScoringFunctionFactory.updateRealizedLegs(person, trips)
+
+      TollChoice.fromLeg(legs(0)) shouldBe Some(TollChoice.Toll)
+      TollChoice.fromLeg(legs(1)) shouldBe None
+
+      BeamScoringFunctionFactory.updateRealizedLegs(person, Vector(makeTrip(BeamMode.WALK), makeTrip(BeamMode.CAR)))
+      TollChoice.fromLeg(legs(0)) shouldBe None
     }
   }
 }

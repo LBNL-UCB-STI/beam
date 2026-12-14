@@ -1,6 +1,7 @@
 package beam.utils.scenario.urbansim.censusblock
 
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.sim.config.BeamConfig.Beam
 import com.typesafe.scalalogging.StrictLogging
 import org.matsim.api.core.v01.population.{Leg, Person, Population}
@@ -85,6 +86,7 @@ object ScenarioAdjuster extends StrictLogging {
       if (clearModes >= 1.0) {
         new Random(seed).shuffle(allLegsWithMode).take(clearModes.toInt).foreach { leg =>
           leg.setMode("")
+          TollChoice.clearFromLeg(leg)
         }
       }
     }

@@ -18,7 +18,7 @@ import beam.router.model.RoutingModel.TransitStopsInfo
 import beam.router.model._
 import beam.router.r5.BikeLanesAdjustment.bikeLanesAdjustment
 import beam.router.skim.SkimsUtils.{getRideHailCost, getRideHailManagerCosts}
-import beam.router.{Modes, Router, RoutingWorker}
+import beam.router.{Modes, Router, RoutingWorker, TollChoice}
 import beam.sim.metrics.{Metrics, MetricsSupport}
 import beam.utils.MeasureUnitConversion.METERS_IN_MILE
 import com.conveyal.r5.analyst.fare.{InRoutingFareCalculator, SimpleInRoutingFareCalculator}
@@ -1262,7 +1262,11 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
               if (streetRouter.setDestination(profileRequest.toLat, profileRequest.toLon, linkRadiusMeters)) {
                 val lastState = streetRouter.getState(streetRouter.getDestinationSplit)
                 val needsTollChoiceWeightedDirectSearch =
-                  request.tollChoice.isDefined && vehicle.mode == CAR && !isRideHail(vehicle.id)
+                  profileRequest.hasTransit &&
+                  request.tollChoice.contains(TollChoice.Free) &&
+                  BeamMode.isCar(vehicle.mode.value) &&
+                  !isRideHail(vehicle.id) &&
+                  tollCalculator.hasAnyTolls
                 if (lastState != null && !needsTollChoiceWeightedDirectSearch) {
                   val streetPath = new StreetPath(lastState, transportNetwork, false)
                   val streetSegment =

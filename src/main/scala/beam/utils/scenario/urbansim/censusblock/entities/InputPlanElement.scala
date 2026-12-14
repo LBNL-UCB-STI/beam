@@ -96,7 +96,6 @@ object InputPlanElement extends EntityTransformer[InputPlanElement] {
       .filterNot(isNullOrNanString)
       .flatMap(parseBoolean)
     val tollChoice = getFromNames(m, "toll_choice", "tollChoice", "tollchoice")
-      .filterNot(isNullOrNanString)
       .flatMap(TollChoice.fromString)
 
     InputPlanElement(

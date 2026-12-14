@@ -8,7 +8,7 @@ import beam.agentsim.agents.vehicles.VehicleProtocol.StreetVehicle
 import beam.agentsim.events.SpaceTime
 import beam.router.BeamRouter._
 import beam.router.Modes.BeamMode
-import beam.router.Modes.BeamMode.{CAR, WALK}
+import beam.router.Modes.BeamMode.{CAR, CAR_HOV2, WALK}
 import beam.router.gtfs.FareCalculator
 import beam.router.gtfs.FareCalculator.BeamFareSegment
 import beam.router.osm.TollCalculator
@@ -226,6 +226,26 @@ class ActivitySimTollChoiceRoutingSpec
         .find(t => t.legs.exists(_.beamVehicleId.toString.startsWith("rideHailVehicle")))
       rideHailOpt shouldBe defined
       rideHailOpt.get.totalTravelTimeInSecs should be < 284
+    }
+
+    "apply TollChoice.Free to CAR_HOV2 withTransit = true and take the toll-free route" in {
+      val hov2Vehicle = carVehicle("personal-hov2-1").copy(mode = CAR_HOV2)
+      val hov2Req = RoutingRequest(
+        origin,
+        destination,
+        time,
+        withTransit = true,
+        streetVehicles = Vector(hov2Vehicle, bodyVehicle),
+        attributesOfIndividual = Some(personAttributes(vot = TollChoice.FastestVot)),
+        tollChoice = Some(TollChoice.Free),
+        triggerId = 2
+      )
+      router ! hov2Req
+      val hov2Resp = expectMsgType[RoutingResponse](30 seconds)
+      val hov2Opt = hov2Resp.itineraries.find(_.tripClassifier == CAR_HOV2)
+      hov2Opt shouldBe defined
+      hov2Opt.get.costEstimate should be <= 2.0
+      hov2Opt.get.totalTravelTimeInSecs shouldBe 284
     }
   }
 

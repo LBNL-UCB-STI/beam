@@ -2153,14 +2153,7 @@ class PersonAgent(
       case leg if leg.mode == BeamMode.CAR || leg.mode == BeamMode.CAV =>
         beamServices.tollCalculator.calcTollByLinkIds(leg.travelPath)
     }.sum
-    val legIdx = currentActivityIndex * 2 + 1
-    val plannedLeg =
-      if (legIdx >= 0 && legIdx < matsimPlan.getPlanElements.size()) {
-        matsimPlan.getPlanElements.get(legIdx) match {
-          case leg: Leg => Some(leg)
-          case _        => None
-        }
-      } else None
+    val plannedLeg = TollChoice.plannedLegAt(matsimPlan, currentActivityIndex)
     val (pathTypeOverride, bridgeTollInCents, valueTollInCents) =
       PersonAgent.resolveActivitySimTollAttribution(
         enforceActivitySimTollChoice =

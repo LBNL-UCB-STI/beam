@@ -8,7 +8,9 @@ class PlanMerger(modeMap: Map[String, String], modeTollChoiceMap: Map[String, To
     extends Merger[InputPlanElement, PlanElement] {
 
   private val normalizedTollChoiceMap: Map[String, TollChoice] =
-    modeTollChoiceMap.map { case (k, v) => k.trim.toLowerCase -> v }
+    modeTollChoiceMap.flatMap { case (k, v) =>
+      Seq(k -> v, k.trim.toLowerCase -> v)
+    }
 
   def merge(inputIterator: Iterator[InputPlanElement]): Iterator[PlanElement] = inputIterator.map(transform)
 

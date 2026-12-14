@@ -4,6 +4,7 @@ import beam.agentsim.agents.PersonAgent
 import beam.agentsim.agents.choice.mode.ModeChoiceMultinomialLogit
 import beam.agentsim.events.{LeavingParkingEvent, ModeChoiceEvent, ReplanningEvent}
 import beam.replanning.ReplanningUtil
+import beam.router.TollChoice
 import beam.router.model.EmbodiedBeamTrip
 import beam.sim._
 import beam.sim.config.BeamConfig
@@ -436,7 +437,12 @@ object BeamScoringFunctionFactory extends OutputDataDescriptor with LazyLogging 
     }
     if (trips.nonEmpty) {
       trips.zip(effectivePersonLegs).foreach { case (trip, leg) =>
-        leg.setMode(trip.tripClassifier.value)
+        val priorMode = leg.getMode
+        val realizedMode = trip.tripClassifier.value
+        if (priorMode == null || priorMode.isEmpty || !priorMode.equalsIgnoreCase(realizedMode)) {
+          TollChoice.clearFromLeg(leg)
+        }
+        leg.setMode(realizedMode)
         leg.setTravelTime(trip.totalTravelTimeInSecs.toDouble)
         trip.legs.headOption.foreach { firstBeamLeg =>
           leg.setDepartureTime(firstBeamLeg.beamLeg.startTime.toDouble)

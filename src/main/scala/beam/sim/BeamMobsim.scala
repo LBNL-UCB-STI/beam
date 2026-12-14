@@ -336,6 +336,7 @@ class BeamMobsim @Inject() (
         plan.getPlanElements.asScala.foreach {
           case leg: Leg =>
             leg.setMode("")
+            TollChoice.clearFromLeg(leg)
           case _ =>
         }
       }

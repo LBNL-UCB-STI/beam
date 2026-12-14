@@ -2,6 +2,7 @@ package beam.utils.scenario.urbansim.censusblock
 
 import java.util.UUID
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.sim.config.BeamConfig.Beam
 import beam.sim.config.BeamConfig.Beam.Urbansim
 import beam.sim.config.BeamConfig.Beam.Urbansim.BackgroundODSkimsCreator
@@ -95,10 +96,18 @@ class ScenarioAdjusterTest extends AnyFunSuite with Matchers {
 
   test("clearModes should work properly") {
     val population = createPopulation(100, Set(BeamMode.CAR))
+    getLegs(population).foreach(leg => TollChoice.writeToLeg(leg, TollChoice.Toll))
     ScenarioAdjuster.clearModes(population.getPersons.values().asScala, BeamMode.CAR.value, _ => true, 0.5, 42)
     val legs = getLegs(population)
     val cars = legs.count(x => x.getMode.equalsIgnoreCase(BeamMode.CAR.value))
     cars shouldBe 50
+    legs.foreach { leg =>
+      if (leg.getMode.isEmpty) {
+        TollChoice.fromLeg(leg) shouldBe None
+      } else {
+        TollChoice.fromLeg(leg) shouldBe Some(TollChoice.Toll)
+      }
+    }
   }
 
   private def createPopulation(peoplePerMode: Int, modes: Set[BeamMode]): Population = {

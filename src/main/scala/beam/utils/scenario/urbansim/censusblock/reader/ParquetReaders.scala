@@ -224,7 +224,6 @@ class ParquetPlanReader(path: String) extends BaseParquetReader[InputPlanElement
         .filterNot(isNullOrNanString),
       tollChoice = getFieldFromNames(record, "toll_choice", "tollChoice", "tollchoice")
         .map(_.toString)
-        .filterNot(isNullOrNanString)
         .flatMap(TollChoice.fromString)
     )
   }
