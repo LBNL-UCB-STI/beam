@@ -468,7 +468,7 @@ object BeamScoringFunctionFactory extends OutputDataDescriptor with LazyLogging 
   ): Unit = {
     maybeExperiencedPlan.foreach { experiencedPlan =>
       val experiencedLegs = experiencedPlan.getPlanElements.asScala.collect { case leg: Leg => leg }
-      if (selectedLegs.size == experiencedLegs.size) {
+      if (experiencedLegs.size <= selectedLegs.size) {
         selectedLegs.zip(experiencedLegs).foreach { case (selLeg, expLeg) =>
           Option(selLeg.getAttributes).foreach { attrs =>
             attrs.getAsMap.asScala.foreach { case (k, v) =>

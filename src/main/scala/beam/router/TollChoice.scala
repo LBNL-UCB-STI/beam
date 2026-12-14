@@ -15,7 +15,7 @@ sealed trait TollChoice {
 
 object TollChoice {
   val FastestVot: Double = 10000000.0 // 1e7: matches ODRequester.dummyPersonAttributesFastest
-  val AvoidTollVot: Double = 0.0001   // 1e-4: matches ODRequester.dummyPersonAttributesTollAvoid
+  val AvoidTollVot: Double = 0.0001 // 1e-4: matches ODRequester.dummyPersonAttributesTollAvoid
 
   case object Free extends TollChoice {
     val value: String = "free"

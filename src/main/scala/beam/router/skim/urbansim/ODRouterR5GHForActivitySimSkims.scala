@@ -2,6 +2,7 @@ package beam.router.skim.urbansim
 
 import beam.router.BeamRouter._
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.router.graphhopper.{CarGraphHopperWrapper, GraphHopperWrapper, WalkGraphHopperWrapper}
 import beam.router.model.EmbodiedBeamTrip
 import beam.router.r5.{R5Parameters, R5Wrapper}
@@ -79,7 +80,13 @@ case class ODRouterR5GHForActivitySimSkims(
 
     val (resultingResponse, executionInfo) = if (carRequested || walkRequested) {
       val carExecutionStart = System.nanoTime()
-      val maybeCarGHRoute = if (carRequested) calcCarGhRouteWithoutTransit(request) else None
+      val maybeCarGHRoute =
+        if (
+          carRequested &&
+          !request.tollChoice.contains(TollChoice.Free) &&
+          request.attributesOfIndividual.forall(_.valueOfTime > TollChoice.AvoidTollVot)
+        ) calcCarGhRouteWithoutTransit(request)
+        else None
       val carExecutionDuration = System.nanoTime() - carExecutionStart
 
       val walkExecutionStart = System.nanoTime()

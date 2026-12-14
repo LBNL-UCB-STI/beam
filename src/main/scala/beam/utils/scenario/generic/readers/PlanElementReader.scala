@@ -110,7 +110,10 @@ object CsvPlanElementReader extends PlanElementReader {
       legRouteDistance = parseDouble(rec.get("legRouteDistance")),
       legRouteLinks = linkIds,
       geoId = parseString(rec.get("geoId")),
-      tollChoice = Option(rec.get("toll_choice")).orElse(Option(rec.get("tollChoice"))).flatMap(TollChoice.fromString)
+      tollChoice = Option(rec.get("toll_choice"))
+        .orElse(Option(rec.get("tollChoice")))
+        .orElse(Option(rec.get("tollchoice")))
+        .flatMap(TollChoice.fromString)
     )
   }
 }

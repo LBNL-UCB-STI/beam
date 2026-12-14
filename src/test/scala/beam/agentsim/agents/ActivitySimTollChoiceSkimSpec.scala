@@ -17,11 +17,14 @@ class ActivitySimTollChoiceSkimSpec extends AnyWordSpec with Matchers {
 
   "PersonAgent.resolveActivitySimTollAttribution" should {
     "record SOV with BTOLL for TollChoice.Free on personal car legs when enforced" in {
-      for (mode <- Seq("car", "car_hov2", "car_hov3")) {
+      for {
+        mode           <- Seq("car", "car_hov2", "car_hov3")
+        tripClassifier <- Seq(BeamMode.CAR, BeamMode.CAR_HOV2, BeamMode.CAR_HOV3)
+      } {
         val (pathTypeOverride, btoll, vtoll) = PersonAgent.resolveActivitySimTollAttribution(
           enforceActivitySimTollChoice = true,
           plannedLeg = Some(makeLeg(mode, Some(TollChoice.Free))),
-          tripClassifier = BeamMode.CAR,
+          tripClassifier = tripClassifier,
           tollInDollars = 2.5
         )
         pathTypeOverride shouldBe Some(ActivitySimPathType.SOV)
@@ -31,11 +34,14 @@ class ActivitySimTollChoiceSkimSpec extends AnyWordSpec with Matchers {
     }
 
     "record SOVTOLL with VTOLL for TollChoice.Toll on personal car legs when enforced" in {
-      for (mode <- Seq("car", "car_hov2", "car_hov3")) {
+      for {
+        mode           <- Seq("car", "car_hov2", "car_hov3")
+        tripClassifier <- Seq(BeamMode.CAR, BeamMode.CAR_HOV2, BeamMode.CAR_HOV3)
+      } {
         val (pathTypeOverride, btoll, vtoll) = PersonAgent.resolveActivitySimTollAttribution(
           enforceActivitySimTollChoice = true,
           plannedLeg = Some(makeLeg(mode, Some(TollChoice.Toll))),
-          tripClassifier = BeamMode.CAR,
+          tripClassifier = tripClassifier,
           tollInDollars = 4.25
         )
         pathTypeOverride shouldBe Some(ActivitySimPathType.SOVTOLL)
@@ -46,7 +52,18 @@ class ActivitySimTollChoiceSkimSpec extends AnyWordSpec with Matchers {
 
     "ignore toll_choice on non-chosen non-car alternatives (sendNonChosenTripsToSkimmer = true)" in {
       val plannedCarLeg = Some(makeLeg("car", Some(TollChoice.Toll)))
-      for (nonCarMode <- Seq(BeamMode.RIDE_HAIL, BeamMode.WALK, BeamMode.BIKE, BeamMode.WALK_TRANSIT, BeamMode.DRIVE_TRANSIT, BeamMode.CAV)) {
+      for (
+        nonCarMode <- Seq(
+          BeamMode.RIDE_HAIL,
+          BeamMode.WALK,
+          BeamMode.BIKE,
+          BeamMode.WALK_TRANSIT,
+          BeamMode.DRIVE_TRANSIT,
+          BeamMode.CAV,
+          BeamMode.HOV2_TELEPORTATION,
+          BeamMode.HOV3_TELEPORTATION
+        )
+      ) {
         val (pathTypeOverride, btoll, vtoll) = PersonAgent.resolveActivitySimTollAttribution(
           enforceActivitySimTollChoice = true,
           plannedLeg = plannedCarLeg,

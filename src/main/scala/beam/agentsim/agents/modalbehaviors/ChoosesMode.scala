@@ -3072,7 +3072,8 @@ trait ChoosesMode {
 
     lazy val plannedTollChoice: Option[TollChoice] =
       if (!beamScenario.beamConfig.beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice) None
-      else TollChoice.plannedLegAt(matsimPlan, choosesModeData.personData.currentActivityIndex).flatMap(TollChoice.fromLeg)
+      else
+        TollChoice.plannedLegAt(matsimPlan, choosesModeData.personData.currentActivityIndex).flatMap(TollChoice.fromLeg)
 
     def makeRideHailRequest(): Unit = {
       val inquiry = RideHailRequest(

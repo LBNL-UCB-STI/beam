@@ -158,5 +158,22 @@ class ClearModesSpec extends AnyWordSpec with Matchers {
       expLegs(0).getAttributes.getAttribute("vehicles") shouldBe "veh-1"
       TollChoice.fromLeg(expLegs(1)) shouldBe None
     }
+
+    "sync completed leg attributes onto incomplete experiencedPlan when experiencedLegs.size < selectedLegs.size" in {
+      val (person, _) = createPersonWithCarPlan("p_exp_incomplete", TollChoice.Toll)
+      val (expPerson, _) = createPersonWithCarPlan("p_exp_incomplete_target", TollChoice.Free)
+      val expPlan = expPerson.getSelectedPlan
+      // Drop the second leg and last activity from expPlan to simulate an incomplete day
+      expPlan.getPlanElements.remove(expPlan.getPlanElements.size() - 1)
+      expPlan.getPlanElements.remove(expPlan.getPlanElements.size() - 1)
+      val selectedLegs = person.getSelectedPlan.getPlanElements.asScala.collect { case l: Leg => l }.toVector
+      val expLegs = expPlan.getPlanElements.asScala.collect { case l: Leg => l }.toVector
+      expLegs.size shouldBe 1
+      selectedLegs.size shouldBe 2
+
+      expLegs.foreach(TollChoice.clearFromLeg)
+      BeamScoringFunctionFactory.syncLegAttributesToExperiencedPlan(selectedLegs, Some(expPlan))
+      TollChoice.fromLeg(expLegs(0)) shouldBe Some(TollChoice.Toll)
+    }
   }
 }

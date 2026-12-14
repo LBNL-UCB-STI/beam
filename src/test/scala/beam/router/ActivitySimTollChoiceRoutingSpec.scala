@@ -149,8 +149,12 @@ class ActivitySimTollChoiceRoutingSpec
         triggerId = 0
       )
       baseReq.timeValueOfMoney shouldBe (3600.0 / 20.0) +- 1e-9
-      baseReq.copy(tollChoice = Some(TollChoice.Toll)).timeValueOfMoney shouldBe (3600.0 / TollChoice.FastestVot) +- 1e-9
-      baseReq.copy(tollChoice = Some(TollChoice.Free)).timeValueOfMoney shouldBe (3600.0 / TollChoice.AvoidTollVot) +- 1e-9
+      baseReq
+        .copy(tollChoice = Some(TollChoice.Toll))
+        .timeValueOfMoney shouldBe (3600.0 / TollChoice.FastestVot) +- 1e-9
+      baseReq
+        .copy(tollChoice = Some(TollChoice.Free))
+        .timeValueOfMoney shouldBe (3600.0 / TollChoice.AvoidTollVot) +- 1e-9
     }
   }
 

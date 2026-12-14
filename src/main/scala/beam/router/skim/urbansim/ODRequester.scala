@@ -328,7 +328,11 @@ class ODRequester(
       withTransit = false,
       streetVehicles = Array(streetVehicle),
       attributesOfIndividual = Some(personAttributes),
-      triggerId = -1
+      triggerId = -1,
+      tollChoice =
+        if (avoidTolls) Some(TollChoice.Free)
+        else if (bifurcateTolls) Some(TollChoice.Toll)
+        else None
     )
 
     val maybeResponse = Try {
