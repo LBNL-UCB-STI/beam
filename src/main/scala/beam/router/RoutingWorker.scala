@@ -577,9 +577,9 @@ class RoutingWorker(workerParams: R5Parameters, networks2: Option[(TransportNetw
     ProfilingUtils.timed("Cch native rebuilt weights", log.info(_))(cchWrapper.rebuildNativeCCHWeights(newTravelTime))
   }
 
-  private def calcCarNativeCCHRoute(req: RoutingRequest) = {
+  private[router] def calcCarNativeCCHRoute(req: RoutingRequest) = {
     val carMode = Modes.BeamMode.CAR
-    if (req.streetVehicles.exists(_.mode == carMode)) {
+    if (!req.tollChoice.contains(TollChoice.Free) && req.streetVehicles.exists(_.mode == carMode)) {
       Some(cchWrapper.calcRoute(req.copy(streetVehicles = req.streetVehicles.filter(_.mode == carMode))))
     } else
       Some(
@@ -593,9 +593,9 @@ class RoutingWorker(workerParams: R5Parameters, networks2: Option[(TransportNetw
       )
   }
 
-  private def calcCarGhRoute(request: RoutingRequest): Option[RoutingResponse] = {
+  private[router] def calcCarGhRoute(request: RoutingRequest): Option[RoutingResponse] = {
     val carMode = Modes.BeamMode.CAR
-    if (request.streetVehicles.exists(_.mode == carMode)) {
+    if (!request.tollChoice.contains(TollChoice.Free) && request.streetVehicles.exists(_.mode == carMode)) {
       val idx =
         if (carRouter == "quasiDynamicGH")
           Math.floor(request.departureTime / workerParams.beamConfig.beam.agentsim.timeBinSize).toInt

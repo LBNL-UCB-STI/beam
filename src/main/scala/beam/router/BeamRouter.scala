@@ -550,13 +550,20 @@ object BeamRouter {
     possibleEgressVehicles: IndexedSeq[StreetVehicle] = IndexedSeq.empty,
     requestedMode: Option[BeamMode] = None,
     triggerId: Long,
-    transitModes: Option[java.util.EnumSet[TransitModes]] = None
+    transitModes: Option[java.util.EnumSet[TransitModes]] = None,
+    tollChoice: Option[TollChoice] = None
   )(implicit fileName: sourcecode.FileName, fullName: sourcecode.FullName, line: sourcecode.Line)
       extends HasTriggerId {
 
-    lazy val timeValueOfMoney: Double = attributesOfIndividual.fold(360.0)(
-      3600.0 / _.valueOfTime
-    ) // 360 seconds per Dollar, i.e. 10$/h value of travel time savings
+    def agentTimeValueOfMoney: Double =
+      attributesOfIndividual.fold(360.0)(
+        3600.0 / _.valueOfTime
+      ) // 360 seconds per Dollar, i.e. 10$/h value of travel time savings
+
+    lazy val timeValueOfMoney: Double =
+      tollChoice
+        .map(_.timeValueOfMoney)
+        .getOrElse(agentTimeValueOfMoney)
 
     val initiatedFrom: String = s"${fileName.value}:${line.value} ${fullName.value}"
 

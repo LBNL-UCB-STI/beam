@@ -1,6 +1,7 @@
 package beam.replanning
 
 import beam.agentsim.agents.freight.FreightEntities.FREIGHT_ID_PREFIX
+import beam.router.TollChoice
 import org.matsim.api.core.v01.population.{HasPlansAndId, Leg, Person, Plan}
 import org.slf4j.LoggerFactory
 
@@ -17,6 +18,7 @@ class ClearModes() extends PlansStrategyAdopter {
       person.getSelectedPlan.getPlanElements.forEach {
         case leg: Leg =>
           leg.setMode("")
+          TollChoice.clearFromLeg(leg)
         case _ =>
       }
       log.debug("After Replanning ClearModes: Person-" + person.getId + " - " + person.getPlans.size())

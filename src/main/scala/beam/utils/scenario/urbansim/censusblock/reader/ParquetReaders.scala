@@ -1,5 +1,6 @@
 package beam.utils.scenario.urbansim.censusblock.reader
 
+import beam.router.TollChoice
 import beam.utils.scenario.urbansim.censusblock.entities._
 import org.apache.avro.generic.GenericRecord
 import org.apache.avro.AvroRuntimeException
@@ -220,7 +221,11 @@ class ParquetPlanReader(path: String) extends BaseParquetReader[InputPlanElement
         .filterNot(isNullOrNanString),
       legTravelTime = getFieldFromNames(record, "legTravelTime", "leg_travel_time", "legtraveltime")
         .map(_.toString)
+        .filterNot(isNullOrNanString),
+      tollChoice = getFieldFromNames(record, "toll_choice", "tollChoice", "tollchoice")
+        .map(_.toString)
         .filterNot(isNullOrNanString)
+        .flatMap(TollChoice.fromString)
     )
   }
 }

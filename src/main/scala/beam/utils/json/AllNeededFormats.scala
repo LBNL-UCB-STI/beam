@@ -6,6 +6,7 @@ import beam.agentsim.events.SpaceTime
 import beam.router.BeamRouter.IntermodalUse.IntermodalUse
 import beam.router.BeamRouter.{RoutingRequest, RoutingResponse}
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.router.model.{BeamLeg, BeamPath, EmbodiedBeamLeg, EmbodiedBeamTrip}
 import beam.router.model.RoutingModel.TransitStopsInfo
 import beam.sim.population.{AttributesOfIndividual, HouseholdAttributes}
@@ -36,6 +37,12 @@ object AllNeededFormats {
 
   implicit val optionTransitModesEnumSetDecoder: Decoder[Option[java.util.EnumSet[TransitModes]]] =
     Decoder.decodeOption(transitModesEnumSetDecoder)
+
+  implicit val tollChoiceEncoder: Encoder[TollChoice] =
+    Encoder.encodeString.contramap(_.value)
+
+  implicit val tollChoiceDecoder: Decoder[TollChoice] =
+    Decoder.decodeString.emap(s => TollChoice.fromString(s).toRight(s"Invalid TollChoice: $s"))
   implicit val locationFormat: LocationFormat.type = LocationFormat
   implicit val beamModeFormat: Format[BeamMode] = new Format[BeamMode]
   implicit val vehicleIdFormat: IdFormat[Vehicle] = new IdFormat[Vehicle]

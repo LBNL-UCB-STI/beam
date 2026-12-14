@@ -9,7 +9,7 @@ import beam.agentsim.infrastructure.geozone.{GeoIndex, H3Index, TAZIndex}
 import beam.router.BeamRouter.{IntermodalUse, RoutingRequest, RoutingResponse}
 import beam.router.Modes.BeamMode
 import beam.router.Modes.BeamMode.{BIKE, CAR, DRIVE_TRANSIT, WALK, WALK_TRANSIT}
-import beam.router.Router
+import beam.router.{Router, TollChoice}
 import beam.router.model.{EmbodiedBeamLeg, EmbodiedBeamTrip}
 import beam.router.skim.core.{AbstractSkimmerEvent, AbstractSkimmerEventFactory}
 import beam.sim.common.GeoUtils
@@ -66,8 +66,8 @@ class ODRequester(
   def requestsExecutionTime: RouteExecutionInfo = _requestsExecutionTime.get()
 
   private val dummyPersonAttributes = createDummyPersonAttribute
-  private val dummyPersonAttributesFastest = dummyPersonAttributes.copy(valueOfTime = 10000000.0)
-  private val dummyPersonAttributesTollAvoid = dummyPersonAttributes.copy(valueOfTime = 0.0001)
+  private val dummyPersonAttributesFastest = dummyPersonAttributes.copy(valueOfTime = TollChoice.FastestVot)
+  private val dummyPersonAttributesTollAvoid = dummyPersonAttributes.copy(valueOfTime = TollChoice.AvoidTollVot)
 
   private val modeChoiceCalculator: ModeChoiceCalculator = modeChoiceCalculatorFactory(dummyPersonAttributes)
 

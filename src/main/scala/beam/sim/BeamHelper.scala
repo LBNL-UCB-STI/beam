@@ -886,7 +886,9 @@ trait BeamHelper extends LazyLogging with BeamValidationHelper {
                     beamConfig.beam.exchange.scenario.modeMap
                       .getOrElse(throw new RuntimeException("beam.exchange.scenario.modeMap must be set"))
                   ),
-                  fileFormat = beamConfig.beam.exchange.scenario.fileFormat
+                  fileFormat = beamConfig.beam.exchange.scenario.fileFormat,
+                  modeTollChoiceMap =
+                    TollChoice.parseModeTollChoiceMap(beamConfig.beam.exchange.scenario.modeTollChoiceMap)
                 )
               case "generic" =>
                 val pathToHouseholds = s"${beamConfig.beam.exchange.scenario.folder}/households.csv.gz"

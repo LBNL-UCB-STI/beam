@@ -1182,7 +1182,7 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
           getTravelTimeCalculator(vehicleType, shouldAddNoise = !profileRequest.hasTransit),
           travelCostCalculator(
             vehicleType,
-            request.timeValueOfMoney,
+            effectiveTimeValueOfMoney(request, vehicle),
             profileRequest.fromTime,
             costPerMile,
             costPerMinute
@@ -1261,18 +1261,22 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
               // This is only for saving a computation, and only because the requests are structured like they are.
               if (streetRouter.setDestination(profileRequest.toLat, profileRequest.toLon, linkRadiusMeters)) {
                 val lastState = streetRouter.getState(streetRouter.getDestinationSplit)
-                if (lastState != null) {
+                val needsTollChoiceWeightedDirectSearch =
+                  request.tollChoice.isDefined && vehicle.mode == CAR && !isRideHail(vehicle.id)
+                if (lastState != null && !needsTollChoiceWeightedDirectSearch) {
                   val streetPath = new StreetPath(lastState, transportNetwork, false)
                   val streetSegment =
                     new StreetSegment(streetPath, legMode, transportNetwork.streetLayer)
                   directOption.addDirect(streetSegment, profileRequest.getFromTimeDateZD)
-                } else if (profileRequest.streetTime * 60 > streetRouter.timeLimitSeconds) {
+                } else if (
+                  profileRequest.streetTime * 60 > streetRouter.timeLimitSeconds || needsTollChoiceWeightedDirectSearch
+                ) {
                   val vehicleType = vehicleTypes(vehicle.vehicleTypeId)
                   withRouter(
                     getTravelTimeCalculator(vehicleType, shouldAddNoise = !profileRequest.hasTransit),
                     travelCostCalculator(
                       vehicleType,
-                      request.timeValueOfMoney,
+                      effectiveTimeValueOfMoney(request, vehicle),
                       profileRequest.fromTime,
                       costPerMile,
                       costPerMinute
@@ -1363,7 +1367,7 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
             getTravelTimeCalculator(vehicleType, shouldAddNoise = !profileRequest.hasTransit),
             travelCostCalculator(
               vehicleType,
-              request.timeValueOfMoney,
+              effectiveTimeValueOfMoney(request, vehicle),
               profileRequest.fromTime,
               costPerMile,
               costPerMinute
@@ -2429,6 +2433,10 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
     transitSegment.segmentPatterns.get(transitJourneyID.pattern)
 
   private def getStopId(stop: Stop) = stop.stopId.split(":")(1)
+
+  private def effectiveTimeValueOfMoney(request: RoutingRequest, vehicle: StreetVehicle): Double =
+    if (isRideHail(vehicle.id)) request.agentTimeValueOfMoney
+    else request.timeValueOfMoney
 
   private def getVehicleCosts(
     vehicle: StreetVehicle

@@ -1,5 +1,6 @@
 package beam.utils.scenario.generic.readers
 
+import beam.router.TollChoice
 import beam.utils.FileUtils
 import beam.utils.csv.writers.ScenarioCsvWriter.ArrayItemSeparator
 import beam.utils.scenario.{PersonId, PlanElement}
@@ -108,7 +109,9 @@ object CsvPlanElementReader extends PlanElementReader {
       legRouteTravelTime = parseDouble(rec.get("legRouteTravelTime")),
       legRouteDistance = parseDouble(rec.get("legRouteDistance")),
       legRouteLinks = linkIds,
-      geoId = parseString(rec.get("geoId"))
+      geoId = parseString(rec.get("geoId")),
+      tollChoice = parseString(Option(rec.get("toll_choice")).orElse(Option(rec.get("tollChoice"))).orNull)
+        .flatMap(TollChoice.fromString)
     )
   }
 }
@@ -250,6 +253,7 @@ object XmlPlanElementReader extends PlanElementReader {
         case route: NetworkRoute => route.getLinkIds.asScala.map(_.toString).toSeq
         case _                   => Seq.empty
       },
-      geoId = None
+      geoId = None,
+      tollChoice = TollChoice.fromLeg(leg)
     )
 }

@@ -4,6 +4,7 @@ import java.nio.file.Files
 import beam.agentsim.agents.planning.BeamPlan
 import beam.agentsim.agents.vehicles.BeamVehicleType
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.router.model.{BeamLeg, BeamPath, EmbodiedBeamLeg, EmbodiedBeamTrip}
 import beam.scoring.BeamScoringFunctionFactory
 import beam.utils.csv.readers.BeamCsvScenarioReader
@@ -611,6 +612,30 @@ class ReplanningUtilSpec extends AnyWordSpec with Matchers {
 
         clonedPlan.getAttributes.putAttribute("modality-style", "mutated_style")
         originalPlan.getAttributes.getAttribute("modality-style") shouldBe "car-commute"
+      }
+    }
+
+    "copyRemainingPlanElementsIfExperiencedPlanIncomplete" should {
+      "preserve toll_choice and other leg attributes when copying remaining legs" in {
+        val person = createTestPerson("p_incomplete_toll")
+        val originalPlan = createPlanWithActivitiesAndLegs(person, 2, "car")
+        val origLegs = originalPlan.getPlanElements.asScala.collect { case l: Leg => l }
+        TollChoice.writeToLeg(origLegs.head, TollChoice.Free)
+        TollChoice.writeToLeg(origLegs(1), TollChoice.Toll)
+        origLegs(1).getAttributes.putAttribute("vehicles", "car-1")
+
+        // Experienced plan only completed the first activity + leg + second activity
+        val experiencedPlan = createPlanWithActivitiesAndLegs(person, 1, "car")
+        val expLeg = experiencedPlan.getPlanElements.asScala.collectFirst { case l: Leg => l }.get
+        TollChoice.writeToLeg(expLeg, TollChoice.Free)
+
+        ReplanningUtil.copyRemainingPlanElementsIfExperiencedPlanIncomplete(originalPlan, experiencedPlan)
+
+        val resultingLegs = experiencedPlan.getPlanElements.asScala.collect { case l: Leg => l }
+        resultingLegs.size shouldBe 2
+        TollChoice.fromLeg(resultingLegs.head) shouldBe Some(TollChoice.Free)
+        TollChoice.fromLeg(resultingLegs(1)) shouldBe Some(TollChoice.Toll)
+        resultingLegs(1).getAttributes.getAttribute("vehicles") shouldBe "car-1"
       }
     }
   }

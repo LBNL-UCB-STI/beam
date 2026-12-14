@@ -7,7 +7,10 @@ import beam.agentsim.agents.choice.mode.TransitFareDefaults
 import beam.agentsim.agents.modalbehaviors.ModeChoiceCalculator
 import beam.agentsim.agents.vehicles.FuelType.Gasoline
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
+import beam.router.Modes.BeamMode
 import beam.router.Modes.BeamMode.{BUS, CAR, DRIVE_TRANSIT, FERRY, RAIL, RIDE_HAIL, SUBWAY, WALK, WALK_TRANSIT}
+import beam.router.TollChoice
 import beam.sim.population.{AttributesOfIndividual, HouseholdAttributes, PopulationAdjustment}
 import beam.sim.{BeamScenario, BeamServices}
 import beam.utils.MathUtils
@@ -169,6 +172,7 @@ class ChangeModeForTour(
       }
     }
 
+    legs.foreach(TollChoice.clearFromLeg)
     if (mode.isTransit) {
       legs.foreach(leg => leg.setMode(WALK_TRANSIT.value))
     } else {
