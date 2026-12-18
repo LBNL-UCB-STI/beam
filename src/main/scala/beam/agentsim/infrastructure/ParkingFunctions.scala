@@ -17,8 +17,6 @@ import org.matsim.api.core.v01.network.Link
 import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.core.utils.collections.QuadTree
 
-import scala.util.Random
-
 class ParkingFunctions(
   tazTreeMap: TAZTreeMap,
   parkingZones: Map[Id[ParkingZoneId], ParkingZone],
@@ -43,8 +41,6 @@ class ParkingFunctions(
       boundingBox,
       seed
     ) {
-
-  private val rng: Random = new Random(seed)
 
   override protected val mnlMultiplierParameters: Map[ParkingMNL.Parameters, UtilityFunctionOperation] = Map(
     ParkingMNL.Parameters.RangeAnxietyCost -> UtilityFunctionOperation.Multiplier(
@@ -207,7 +203,7 @@ class ParkingFunctions(
     inquiry: ParkingInquiry,
     allowedParkingTypes: Set[ParkingType]
   ): Boolean = {
-    val validParkingType: Boolean = allowedParkingTypes.contains(zone.parkingType)
+    val validParkingType: Boolean = zone.stallsAvailable > 0 && allowedParkingTypes.contains(zone.parkingType)
 
     val isValidTime = validParkingType && {
       val vehicleCategory = inquiry.beamVehicle.map(_.beamVehicleType.vehicleCategory)

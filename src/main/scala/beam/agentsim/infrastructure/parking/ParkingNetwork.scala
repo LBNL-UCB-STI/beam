@@ -24,10 +24,17 @@ abstract class ParkingNetwork(parkingZones: Map[Id[ParkingZoneId], ParkingZone])
   def processParkingInquiry(
     inquiry: ParkingInquiry,
     parallelizationCounterOption: Option[SimpleCounter] = None
-  ): ParkingInquiryResponse = {
+  ): ParkingInquiryResponse =
+    processParkingInquiryAndClaimStatus(inquiry, parallelizationCounterOption)._1
+
+  private[infrastructure] def processParkingInquiryAndClaimStatus(
+    inquiry: ParkingInquiry,
+    parallelizationCounterOption: Option[SimpleCounter] = None
+  ): (ParkingInquiryResponse, Boolean) = {
     logger.debug("Received parking inquiry: {}", inquiry)
     val ParkingZoneSearch.ParkingZoneSearchResult(parkingStall, parkingZone, _, _, _) =
       searchFunctions.map(_.searchForParkingStall(inquiry)).get
+    var claimed = false
     // reserveStall is false when agent is only seeking pricing information
     if (inquiry.reserveStall) {
       logger.debug(
@@ -35,7 +42,7 @@ abstract class ParkingNetwork(parkingZones: Map[Id[ParkingZoneId], ParkingZone])
         else "non-charging"} stall for agent ${inquiry.requestId} in parkingZone ${parkingZone.parkingZoneId}"
       )
       // update the parking stall data
-      val claimed: Boolean = searchFunctions.get.claimStall(parkingZone)
+      claimed = searchFunctions.get.claimStall(parkingZone)
       if (claimed) {
         totalStallsInUse += 1
         totalStallsAvailable -= 1
@@ -43,8 +50,14 @@ abstract class ParkingNetwork(parkingZones: Map[Id[ParkingZoneId], ParkingZone])
       if (totalStallsInUse % 1000 == 0)
         logger.debug("Parking stalls in use: {} available: {}", totalStallsInUse, totalStallsAvailable)
     }
-    ParkingInquiryResponse(parkingStall, inquiry.requestId, inquiry.triggerId)
+    (ParkingInquiryResponse(parkingStall, inquiry.requestId, inquiry.triggerId), claimed)
   }
+
+  private[infrastructure] def syncClaimedZone(parkingZone: ParkingZone): Unit =
+    searchFunctions.foreach(_.syncClaimedZone(parkingZone))
+
+  private[infrastructure] def syncReleasedZone(parkingZone: ParkingZone): Unit =
+    searchFunctions.foreach(_.syncReleasedZone(parkingZone))
 
   /**
     * @param release ReleaseParkingStall

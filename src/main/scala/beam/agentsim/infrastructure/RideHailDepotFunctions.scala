@@ -16,8 +16,6 @@ import org.matsim.api.core.v01.network.Link
 import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.core.utils.collections.QuadTree
 
-import scala.util.Random
-
 class RideHailDepotFunctions(
   tazTreeMap: TAZTreeMap,
   parkingZones: Map[Id[ParkingZoneId], ParkingZone],
@@ -112,8 +110,6 @@ class RideHailDepotFunctions(
     val hasStalls = zone.maxStalls > 0
     hasStalls && isFastCharger && hasLowSOC
   }
-
-  private val rng: Random = new Random(seed)
 
   /**
     * Generic method that specifies the behavior when MNL returns a ParkingZoneSearchResult

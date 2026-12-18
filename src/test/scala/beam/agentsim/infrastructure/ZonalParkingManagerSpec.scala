@@ -4,6 +4,7 @@ import akka.actor.ActorSystem
 import akka.testkit.{ImplicitSender, TestKitBase}
 import akka.util.Timeout
 import beam.agentsim.Resource.ReleaseParkingStall
+import beam.agentsim.Resource.ReleaseParkingStall
 import beam.agentsim.agents.BeamvilleFixtures
 import beam.agentsim.agents.freight.FreightActivityType
 import beam.agentsim.agents.vehicles.EnergyEconomyAttributes.Powertrain
@@ -574,19 +575,22 @@ class ZonalParkingManagerSpec
     }
   }
 
+  private def singleCenterTazTreeMap(): TAZTreeMap =
+    ZonalParkingManagerSpec
+      .mockTazTreeMap(
+        coords = List((coordCenterOfUTM, 10000)),
+        startAtId = 1,
+        xMin = 167000,
+        yMin = 0,
+        xMax = 833000,
+        yMax = 10000000,
+        scenarioCRS = geo.localCRS
+      )
+      .get
+
   describe("ParkingFunctions RNG reuse") {
     it("should not repeat identical offsets across consecutive lastResortStall or sampling inquiries") {
-      val tazTreeMap = ZonalParkingManagerSpec
-        .mockTazTreeMap(
-          coords = List((coordCenterOfUTM, 10000)),
-          startAtId = 1,
-          xMin = 167000,
-          yMin = 0,
-          xMax = 833000,
-          yMax = 10000000,
-          scenarioCRS = geo.localCRS
-        )
-        .get
+      val tazTreeMap = singleCenterTazTreeMap()
 
       val emptyParkingDescription: Iterator[String] = Iterator.single(ParkingZoneFileUtils.ParkingFileHeader)
       val emptyManager = ZonalParkingManagerSpec.mockZonalParkingManager(
@@ -636,17 +640,7 @@ class ZonalParkingManagerSpec
         zone.stallsAvailable shouldBe initialStalls
       }
 
-      val tazTreeMap = ZonalParkingManagerSpec
-        .mockTazTreeMap(
-          coords = List((coordCenterOfUTM, 10000)),
-          startAtId = 1,
-          xMin = 167000,
-          yMin = 0,
-          xMax = 833000,
-          yMax = 10000000,
-          scenarioCRS = geo.localCRS
-        )
-        .get
+      val tazTreeMap = singleCenterTazTreeMap()
       val zpm = ZonalParkingManagerSpec.mockZonalParkingManager(
         beamConfig,
         tazTreeMap,
@@ -660,8 +654,8 @@ class ZonalParkingManagerSpec
         ParkingStall
           .obstructiveStallAtLocation(coordCenterOfUTM, Id.create("1", classOf[TAZ]), ParkingActivityType.Working)
           ._1
-      zpm.processReleaseParkingStall(beam.agentsim.Resource.ReleaseParkingStall(emergencyStall, 0)) shouldBe true
-      zpm.processReleaseParkingStall(beam.agentsim.Resource.ReleaseParkingStall(obstructiveStall, 0)) shouldBe true
+      zpm.processReleaseParkingStall(ReleaseParkingStall(emergencyStall, 0)) shouldBe true
+      zpm.processReleaseParkingStall(ReleaseParkingStall(obstructiveStall, 0)) shouldBe true
     }
   }
 
