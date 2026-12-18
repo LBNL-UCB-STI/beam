@@ -1,5 +1,6 @@
 package beam.replanning
 
+import beam.router.TollChoice
 import beam.sim.config.BeamConfig
 import com.google.inject.Inject
 import com.typesafe.scalalogging.LazyLogging
@@ -32,6 +33,7 @@ class ModeIterationPlanCleaner @Inject() (config: BeamConfig, scenario: Scenario
       person.getSelectedPlan.getPlanElements.forEach {
         case leg: Leg if clearModes.contains(leg.getMode.toLowerCase) =>
           leg.setMode("")
+          TollChoice.clearFromLeg(leg)
           counter += 1
         case _ =>
       }

@@ -39,10 +39,10 @@ import beam.agentsim.scheduler.{BeamAgentSchedulerTimer, Trigger}
 import beam.router.Modes.BeamMode
 import beam.router.TourModes.BeamTourMode
 import beam.router.Modes.BeamMode._
-import beam.router.RouteHistory
+import beam.router.{RouteHistory, TollChoice}
 import beam.router.model.{BeamLeg, EmbodiedBeamLeg, EmbodiedBeamTrip}
 import beam.router.osm.TollCalculator
-import beam.router.skim.ActivitySimSkimmerEvent
+import beam.router.skim.{ActivitySimPathType, ActivitySimSkimmerEvent}
 import beam.router.skim.event.{
   DriveTimeSkimmerEvent,
   ODSkimmerEvent,
@@ -83,6 +83,28 @@ import scala.language.existentials
 object PersonAgent {
 
   type VehicleStack = Vector[Id[BeamVehicle]]
+
+  private[beam] def resolveActivitySimTollAttribution(
+    enforceActivitySimTollChoice: Boolean,
+    plannedLeg: Option[Leg],
+    tripClassifier: BeamMode,
+    tollInDollars: Double
+  ): (Option[ActivitySimPathType], Double, Double) = {
+    val tollInCents = tollInDollars * 100.0
+    val maybeTollChoice =
+      if (enforceActivitySimTollChoice && tripClassifier == BeamMode.CAR) {
+        plannedLeg.filter(leg => BeamMode.isCar(leg.getMode)).flatMap(TollChoice.fromLeg)
+      } else None
+
+    maybeTollChoice match {
+      case Some(TollChoice.Free) =>
+        (Some(ActivitySimPathType.SOV), tollInCents, 0.0)
+      case Some(TollChoice.Toll) =>
+        (Some(ActivitySimPathType.SOVTOLL), 0.0, tollInCents)
+      case None =>
+        (None, tollInCents, 0.0)
+    }
+  }
 
   def props(
     scheduler: ActorRef,
@@ -2123,20 +2145,23 @@ class PersonAgent(
   private def processActivitySimSkimmerEvent(
     currentAct: Activity,
     maybeNextAct: Option[Activity],
-    odSkimmerEvent: ODSkimmerEvent
+    odSkimmerEvent: ODSkimmerEvent,
+    currentActivityIndex: Int
   ): Unit = {
     val (origin, destination) = getOriginAndDestinationFromGeoMap(currentAct, maybeNextAct)
-    // In-run toll calculation:
-    // - Evaluates per-link tolls via calcTollByLinkIds (agents do not have direct access to R5's
-    //   internal TransportNetwork to look up OSM way IDs; in typical production scenarios tolls
-    //   are defined via link IDs in toll-prices.csv).
-    // - In-run agents do not perform two-pass toll avoidance, so observed tolls are attributed
-    //   to bridgeTollInCents (BTOLL) with valueTollInCents = 0.0. The full skimmer bifurcates
-    //   SOV (unavoidable / BTOLL) from SOVTOLL (optional / VTOLL).
     val tollInDollars = odSkimmerEvent.trip.beamLegs.collect {
       case leg if leg.mode == BeamMode.CAR || leg.mode == BeamMode.CAV =>
         beamServices.tollCalculator.calcTollByLinkIds(leg.travelPath)
     }.sum
+    val plannedLeg = TollChoice.plannedLegAt(matsimPlan, currentActivityIndex)
+    val (pathTypeOverride, bridgeTollInCents, valueTollInCents) =
+      PersonAgent.resolveActivitySimTollAttribution(
+        enforceActivitySimTollChoice =
+          beamServices.beamConfig.beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice,
+        plannedLeg = plannedLeg,
+        tripClassifier = odSkimmerEvent.trip.tripClassifier,
+        tollInDollars = tollInDollars
+      )
     val asSkimmerEvent = ActivitySimSkimmerEvent(
       origin,
       destination,
@@ -2146,8 +2171,9 @@ class PersonAgent(
       odSkimmerEvent.generalizedCost,
       odSkimmerEvent.energyConsumption,
       beamServices.beamConfig.beam.router.skim.activity_sim_skimmer.name,
-      bridgeTollInCents = tollInDollars * 100.0,
-      valueTollInCents = 0.0
+      pathTypeOverride = pathTypeOverride,
+      bridgeTollInCents = bridgeTollInCents,
+      valueTollInCents = valueTollInCents
     )
     eventsManager.processEvent(asSkimmerEvent)
   }
@@ -2197,7 +2223,7 @@ class PersonAgent(
     )
     eventsManager.processEvent(odSkimmerEvent)
     if (beamServices.beamConfig.beam.exchange.output.activity_sim_skimmer.exists(_.primary.enabled)) {
-      processActivitySimSkimmerEvent(currentActivity, nextActivity, odSkimmerEvent)
+      processActivitySimSkimmerEvent(currentActivity, nextActivity, odSkimmerEvent, currentActivityIndex)
     }
 
     correctedTrip.legs.filter(x => x.beamLeg.mode == BeamMode.CAR || x.beamLeg.mode == BeamMode.CAV).foreach { carLeg =>

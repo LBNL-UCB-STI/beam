@@ -187,6 +187,7 @@ object BeamConfig {
         case class ModalBehaviors(
           bikeMultiplier: BeamConfig.Beam.Agentsim.Agents.ModalBehaviors.BikeMultiplier,
           defaultValueOfTime: scala.Double,
+          enforceActivitySimTollChoice: scala.Boolean,
           highTimeSensitivity: BeamConfig.Beam.Agentsim.Agents.ModalBehaviors.HighTimeSensitivity,
           lccm: BeamConfig.Beam.Agentsim.Agents.ModalBehaviors.Lccm,
           lowTimeSensitivity: BeamConfig.Beam.Agentsim.Agents.ModalBehaviors.LowTimeSensitivity,
@@ -732,6 +733,8 @@ object BeamConfig {
               ),
               defaultValueOfTime =
                 if (c.hasPathOrNull("defaultValueOfTime")) c.getDouble("defaultValueOfTime") else 8.0,
+              enforceActivitySimTollChoice =
+                c.hasPathOrNull("enforceActivitySimTollChoice") && c.getBoolean("enforceActivitySimTollChoice"),
               highTimeSensitivity = BeamConfig.Beam.Agentsim.Agents.ModalBehaviors.HighTimeSensitivity(
                 if (c.hasPathOrNull("highTimeSensitivity")) c.getConfig("highTimeSensitivity")
                 else com.typesafe.config.ConfigFactory.parseString("highTimeSensitivity{}")
@@ -3273,6 +3276,7 @@ object BeamConfig {
         fileFormat: java.lang.String,
         folder: java.lang.String,
         modeMap: scala.Option[scala.List[java.lang.String]],
+        modeTollChoiceMap: scala.Option[scala.List[java.lang.String]],
         source: java.lang.String,
         urbansim: BeamConfig.Beam.Exchange.Scenario.Urbansim
       )
@@ -3302,6 +3306,8 @@ object BeamConfig {
             fileFormat = if (c.hasPathOrNull("fileFormat")) c.getString("fileFormat") else "xml",
             folder = if (c.hasPathOrNull("folder")) c.getString("folder") else "",
             modeMap = if (c.hasPathOrNull("modeMap")) scala.Some($_L$_str(c.getList("modeMap"))) else None,
+            modeTollChoiceMap =
+              if (c.hasPathOrNull("modeTollChoiceMap")) scala.Some($_L$_str(c.getList("modeTollChoiceMap"))) else None,
             source = if (c.hasPathOrNull("source")) c.getString("source") else "Beam",
             urbansim = BeamConfig.Beam.Exchange.Scenario.Urbansim(
               if (c.hasPathOrNull("urbansim")) c.getConfig("urbansim")
@@ -4664,9 +4670,9 @@ object BeamConfig {
               fileOutputFormat = if (c.hasPathOrNull("fileOutputFormat")) c.getString("fileOutputFormat") else "csv.gz",
               name = if (c.hasPathOrNull("name")) c.getString("name") else "emissions-skimmer",
               parquetWritingChunkSize =
-                if (c.hasPathOrNull("parquetWritingChunkSize")) c.getInt("parquetWritingChunkSize") else 1000000,
+                if (c.hasPathOrNull("parquetWritingChunkSize")) c.getInt("parquetWritingChunkSize") else 500000,
               parquetWritingMaxParallelism =
-                if (c.hasPathOrNull("parquetWritingMaxParallelism")) c.getInt("parquetWritingMaxParallelism") else 5
+                if (c.hasPathOrNull("parquetWritingMaxParallelism")) c.getInt("parquetWritingMaxParallelism") else 10
             )
           }
         }

@@ -1,5 +1,7 @@
 package beam.utils.scenario
 
+import beam.router.TollChoice
+
 case class PersonId(id: String) extends AnyVal
 
 case class HouseholdId(id: String) extends AnyVal
@@ -64,7 +66,8 @@ case class PlanElement(
   legRouteTravelTime: Option[Double],
   legRouteDistance: Option[Double],
   legRouteLinks: Seq[String],
-  geoId: Option[String]
+  geoId: Option[String],
+  tollChoice: Option[TollChoice] = None
 )
 
 case class HouseholdInfo(householdId: HouseholdId, cars: Int, income: Double, locationX: Double, locationY: Double)

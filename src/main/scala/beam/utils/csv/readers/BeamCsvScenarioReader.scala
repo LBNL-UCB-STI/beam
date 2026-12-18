@@ -1,6 +1,7 @@
 package beam.utils.csv.readers
 
 import java.util.{Map => JavaMap}
+import beam.router.TollChoice
 import beam.utils.csv.GenericCsvReader.getIfNotNull
 import beam.utils.csv.GenericCsvReader.getOrDefault
 import beam.utils.csv.writers.ScenarioCsvWriter.ArrayItemSeparator
@@ -134,7 +135,11 @@ object BeamCsvScenarioReader extends BeamScenarioReader with ExponentialLazyLogg
       legRouteTravelTime = parseDouble(rec.get("legRouteTravelTime")),
       legRouteDistance = parseDouble(rec.get("legRouteDistance")),
       legRouteLinks = linkIds,
-      geoId = parseString(rec.get("geoId"))
+      geoId = parseString(rec.get("geoId")),
+      tollChoice = Option(rec.get("toll_choice"))
+        .orElse(Option(rec.get("tollChoice")))
+        .orElse(Option(rec.get("tollchoice")))
+        .flatMap(TollChoice.fromString)
     )
   }
 

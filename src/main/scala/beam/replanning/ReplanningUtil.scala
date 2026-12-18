@@ -118,10 +118,12 @@ object ReplanningUtil extends LazyLogging {
             experiencedPlan.addActivity(
               PopulationUtils.createActivity(activity)
             )
-          case _ =>
-            val newLeg = PopulationUtils.createLeg(originalPlan.getPlanElements.get(i).asInstanceOf[Leg])
-            Option(originalPlan.getPlanElements.get(i).getAttributes.getAttribute("vehicles")).foreach { attribValue =>
-              newLeg.getAttributes.putAttribute("vehicles", attribValue)
+          case leg: Leg =>
+            val newLeg = PopulationUtils.createLeg(leg)
+            Option(leg.getAttributes).foreach { attrs =>
+              attrs.getAsMap.asScala.foreach { case (k, v) =>
+                newLeg.getAttributes.putAttribute(k, v)
+              }
             }
             experiencedPlan.addLeg(newLeg)
         }

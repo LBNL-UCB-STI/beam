@@ -2,6 +2,7 @@ package beam.utils.scenario.urbansim.censusblock.entities
 
 import java.util
 
+import beam.router.TollChoice
 import beam.utils.scenario.urbansim.censusblock.EntityTransformer
 
 case class InputPlanElement(
@@ -21,7 +22,8 @@ case class InputPlanElement(
   planScore: Option[Double] = None,
   planSelected: Option[Boolean] = None,
   legDepartureTime: Option[String] = None,
-  legTravelTime: Option[String] = None
+  legTravelTime: Option[String] = None,
+  tollChoice: Option[TollChoice] = None
 )
 
 object InputPlanElement extends EntityTransformer[InputPlanElement] {
@@ -93,6 +95,8 @@ object InputPlanElement extends EntityTransformer[InputPlanElement] {
     val planSelected = getFromNames(m, "planSelected", "planselected")
       .filterNot(isNullOrNanString)
       .flatMap(parseBoolean)
+    val tollChoice = getFromNames(m, "toll_choice", "tollChoice", "tollchoice")
+      .flatMap(TollChoice.fromString)
 
     InputPlanElement(
       tripId,
@@ -111,7 +115,8 @@ object InputPlanElement extends EntityTransformer[InputPlanElement] {
       planScore,
       planSelected,
       legDepartureTime,
-      legTravelTime
+      legTravelTime,
+      tollChoice
     )
   }
 }

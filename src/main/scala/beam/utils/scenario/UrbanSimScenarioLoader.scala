@@ -3,6 +3,7 @@ package beam.utils.scenario
 import beam.agentsim.agents.vehicles.EnergyEconomyAttributes.Powertrain
 import beam.agentsim.agents.vehicles.{BeamVehicle, BeamVehicleType, VehicleCategory}
 import beam.router.Modes.BeamMode
+import beam.router.TollChoice
 import beam.sim.BeamScenario
 import beam.sim.common.GeoUtils
 import beam.sim.population.PopulationAdjustment.RIDEHAIL_SERVICE_SUBSCRIPTION
@@ -70,6 +71,7 @@ class UrbanSimScenarioLoader(
     leg.getAttributes.putAttribute("tour_id", planElement.tourId)
     leg.getAttributes.putAttribute("trip_dur_min", planElement.legExpectedTravelTime.getOrElse(""))
     leg.getAttributes.putAttribute("trip_cost_dollars", planElement.legExpectedCost.getOrElse(""))
+    planElement.tollChoice.foreach(tc => TollChoice.writeToLeg(leg, tc))
 
     val legRoute: NetworkRoute = {
       val links = planElement.legRouteLinks.map(v => Id.create(v, classOf[Link])).asJava

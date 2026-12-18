@@ -697,7 +697,7 @@ class PersonWithPersonalVehiclePlanSpec
             isEmbodyWithCurrentTravelTime = false,
             triggerId = triggerId
           )
-        case RoutingRequest(_, _, _, _, _, _, _, _, _, _, _, triggerId, _) =>
+        case RoutingRequest(_, _, _, _, _, _, _, _, _, _, _, triggerId, _, _) =>
           lastSender ! RoutingResponse(
             itineraries = Vector(),
             requestId = 1,

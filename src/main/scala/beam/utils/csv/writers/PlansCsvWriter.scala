@@ -1,6 +1,7 @@
 package beam.utils.csv.writers
 
 import scala.collection.JavaConverters._
+import beam.router.TollChoice
 import beam.utils.scenario.{PersonId, PlanElement}
 import ScenarioCsvWriter._
 import org.matsim.api.core.v01.Scenario
@@ -34,7 +35,8 @@ object PlansCsvWriter extends ScenarioCsvWriter {
     "legRouteEndLink",
     "legRouteTravelTime",
     "legRouteDistance",
-    "legRouteLinks"
+    "legRouteLinks",
+    "tollChoice"
   )
 
   private def getPlanInfo(scenario: Scenario): Iterator[PlanElement] = {
@@ -115,7 +117,8 @@ object PlansCsvWriter extends ScenarioCsvWriter {
           legRouteTravelTime = route.map(_.getTravelTime.orElse(beam.UNDEFINED_TIME)),
           legRouteDistance = route.map(_.getDistance),
           legRouteLinks = routeLinks,
-          geoId = None
+          geoId = None,
+          tollChoice = TollChoice.fromLeg(leg)
         )
       case act: Activity =>
         PlanElement(
@@ -182,7 +185,8 @@ object PlansCsvWriter extends ScenarioCsvWriter {
       planInfo.legRouteEndLink.getOrElse(""),
       planInfo.legRouteTravelTime.getOrElse(""),
       planInfo.legRouteDistance.getOrElse(""),
-      planInfo.legRouteLinks.mkString(ArrayStartString, ArrayItemSeparator, ArrayEndString)
+      planInfo.legRouteLinks.mkString(ArrayStartString, ArrayItemSeparator, ArrayEndString),
+      planInfo.tollChoice.map(_.value).getOrElse("")
     ).mkString("", FieldSeparator, LineSeparator)
   }
 
@@ -211,6 +215,7 @@ object PlansCsvWriter extends ScenarioCsvWriter {
       legRouteTravelTime  | Leg route travel time (equals to leg travel time)
       legRouteDistance    | Leg route distance
       legRouteLinks       | List of leg route link ids
+      tollChoice          | Optional toll choice (free or toll)
       """
     )
   }

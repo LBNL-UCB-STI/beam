@@ -874,6 +874,18 @@ trait BeamHelper extends LazyLogging with BeamValidationHelper {
                   else csvPath
                 }
 
+                val modeTollChoiceMap =
+                  TollChoice.parseModeTollChoiceMap(beamConfig.beam.exchange.scenario.modeTollChoiceMap)
+                if (
+                  beamConfig.beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice && modeTollChoiceMap.isEmpty
+                ) {
+                  logger.warn(
+                    "beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice is true, " +
+                    "but beam.exchange.scenario.modeTollChoiceMap is empty/unset. " +
+                    "Only explicit toll_choice/tollChoice input columns will be used."
+                  )
+                }
+
                 new UrbansimReaderV2(
                   inputPersonPath = getPath("persons"),
                   inputPlanPath = getPath("plans"),
@@ -886,7 +898,8 @@ trait BeamHelper extends LazyLogging with BeamValidationHelper {
                     beamConfig.beam.exchange.scenario.modeMap
                       .getOrElse(throw new RuntimeException("beam.exchange.scenario.modeMap must be set"))
                   ),
-                  fileFormat = beamConfig.beam.exchange.scenario.fileFormat
+                  fileFormat = beamConfig.beam.exchange.scenario.fileFormat,
+                  modeTollChoiceMap = modeTollChoiceMap
                 )
               case "generic" =>
                 val pathToHouseholds = s"${beamConfig.beam.exchange.scenario.folder}/households.csv.gz"

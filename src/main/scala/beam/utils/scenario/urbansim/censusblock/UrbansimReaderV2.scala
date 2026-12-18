@@ -1,5 +1,6 @@
 package beam.utils.scenario.urbansim.censusblock
 
+import beam.router.TollChoice
 import beam.sim.common.GeoUtils
 import beam.utils.scenario.urbansim.censusblock.entities.{Block, InputHousehold, InputPersonInfo, InputPlanElement}
 import beam.utils.scenario.urbansim.censusblock.merger.{HouseholdMerger, PersonMerger, PlanMerger}
@@ -21,7 +22,8 @@ class UrbansimReaderV2(
   val geoUtils: GeoUtils,
   val shouldConvertWgs2Utm: Boolean,
   val modeMap: Map[String, String],
-  val fileFormat: String = "csv"
+  val fileFormat: String = "csv",
+  val modeTollChoiceMap: Map[String, TollChoice] = Map.empty
 ) extends ScenarioSource
     with LazyLogging {
 
@@ -68,7 +70,7 @@ class UrbansimReaderV2(
   }
 
   override def getPlans: Iterable[PlanElement] = {
-    val merger = new PlanMerger(modeMap)
+    val merger = new PlanMerger(modeMap, modeTollChoiceMap)
 
     logger.info("Merging modes into plan...")
 

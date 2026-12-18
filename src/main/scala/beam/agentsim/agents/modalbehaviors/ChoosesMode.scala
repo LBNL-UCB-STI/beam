@@ -42,7 +42,7 @@ import beam.router.model.{BeamLeg, EmbodiedBeamLeg, EmbodiedBeamTrip}
 import beam.router.skim.ActivitySimPathType.determineActivitySimPathTypesFromBeamMode
 import beam.router.skim.{ActivitySimPathType, ActivitySimSkimmerFailedTripEvent}
 import beam.router.skim.event.ODSkimmerFailedTripEvent
-import beam.router.{Modes, RoutingWorker}
+import beam.router.{Modes, RoutingWorker, TollChoice}
 import beam.sim.population.AttributesOfIndividual
 import beam.sim.{BeamServices, Geofence}
 import beam.utils.logging.pattern.ask
@@ -1608,15 +1608,15 @@ trait ChoosesMode {
   ): Set[BeamMode] = {
     val expectedNonRideHailModes = routingResponse.request match {
       // If mode is predetermined, only expect that specific mode
-      case Some(RoutingRequest(_, _, _, _, _, _, _, _, _, _, requestedMode, _, _)) if requestedMode.isDefined =>
+      case Some(RoutingRequest(_, _, _, _, _, _, _, _, _, _, requestedMode, _, _, _)) if requestedMode.isDefined =>
         Set(requestedMode.get)
 
       // Non-transit: expect all vehicle modes
-      case Some(RoutingRequest(_, _, _, withTransit, _, streetVehicles, _, _, _, _, _, _, _)) if !withTransit =>
+      case Some(RoutingRequest(_, _, _, withTransit, _, streetVehicles, _, _, _, _, _, _, _, _)) if !withTransit =>
         streetVehicles.map(_.mode).toSet
 
       // Transit without predetermined mode: expect all combinations
-      case Some(RoutingRequest(_, _, _, true, _, streetVehicles, _, _, _, _, _, _, _)) =>
+      case Some(RoutingRequest(_, _, _, true, _, streetVehicles, _, _, _, _, _, _, _, _)) =>
         streetVehicles
           .map(_.mode)
           .flatMap {
@@ -3051,7 +3051,8 @@ trait ChoosesMode {
       streetVehiclesIntermodalUse: IntermodalUse = Access,
       possibleEgressVehicles: IndexedSeq[StreetVehicle] = IndexedSeq.empty,
       departureBuffer: Int = 0,
-      requestedMode: Option[BeamMode] = None
+      requestedMode: Option[BeamMode] = None,
+      tollChoice: Option[TollChoice] = None
     ): Unit = {
       router ! RoutingRequest(
         currentPersonLocation.loc,
@@ -3064,9 +3065,15 @@ trait ChoosesMode {
         streetVehiclesIntermodalUse,
         possibleEgressVehicles = possibleEgressVehicles,
         requestedMode = requestedMode,
-        triggerId = getCurrentTriggerIdOrGenerate
+        triggerId = getCurrentTriggerIdOrGenerate,
+        tollChoice = tollChoice
       )
     }
+
+    lazy val plannedTollChoice: Option[TollChoice] =
+      if (!beamScenario.beamConfig.beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice) None
+      else
+        TollChoice.plannedLegAt(matsimPlan, choosesModeData.personData.currentActivityIndex).flatMap(TollChoice.fromLeg)
 
     def makeRideHailRequest(): Unit = {
       val inquiry = RideHailRequest(
@@ -3261,7 +3268,11 @@ trait ChoosesMode {
         val vehicles = availableVehicles
           .filter(v => BeamVehicle.isSharedTeleportationVehicle(v.id))
           .map(car_vehicle => car_vehicle.streetVehicle.copy(mode = CAR_HOV2))
-        makeRequestWith(withTransit = shouldAlwaysQueryTransit, vehicles :+ bodyStreetVehicle)
+        makeRequestWith(
+          withTransit = shouldAlwaysQueryTransit,
+          vehicles :+ bodyStreetVehicle,
+          tollChoice = plannedTollChoice
+        )
         responsePlaceholders = makeResponsePlaceholders(
           withRouting = true,
           withRideHail = alreadyRequestedRideHail,
@@ -3271,7 +3282,11 @@ trait ChoosesMode {
         val vehicles = availableVehicles
           .filter(v => BeamVehicle.isSharedTeleportationVehicle(v.id))
           .map(car_vehicle => car_vehicle.streetVehicle.copy(mode = CAR_HOV3))
-        makeRequestWith(withTransit = shouldAlwaysQueryTransit, vehicles :+ bodyStreetVehicle)
+        makeRequestWith(
+          withTransit = shouldAlwaysQueryTransit,
+          vehicles :+ bodyStreetVehicle,
+          tollChoice = plannedTollChoice
+        )
         responsePlaceholders = makeResponsePlaceholders(
           withRouting = true,
           withRideHail = alreadyRequestedRideHail,
@@ -3359,7 +3374,8 @@ trait ChoosesMode {
             makeRequestWith(
               withTransit = householdVehiclesWereNotAvailable | shouldAlwaysQueryTransit,
               vehicles :+ bodyStreetVehicle,
-              requestedMode = currentTripMode
+              requestedMode = currentTripMode,
+              tollChoice = if (tripMode != BIKE) plannedTollChoice else None
             )
             responsePlaceholders = makeResponsePlaceholders(
               withRouting = true,
