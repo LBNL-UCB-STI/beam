@@ -1399,7 +1399,7 @@ trait ChoosesMode {
               val parkingCost = parkingResponses(
                 VehicleOnTrip(leg.beamVehicleId, TripIdentifier(itin))
               ).stall.costInDollars
-              ChoosesMode.withQuotedParkingCost(leg, parkingCost)
+              leg.copy(cost = leg.cost + parkingCost, quotedParkingCost = leg.quotedParkingCost + parkingCost)
             } else if (walkLegsAfterParkingWithParkingResponses.contains(leg)) {
               if (leg.beamLeg.duration < 0) { logger.error("Negative walk after parking leg duration {}", leg) }
               val dist = geo.distUTMInMeters(
@@ -3987,17 +3987,6 @@ trait ChoosesMode {
 }
 
 object ChoosesMode {
-
-  /**
-    * Adds a quoted parking fee to `leg.cost` for within-day mode choice while tracking the quoted
-    * amount separately so plan scoring can strip it and rely solely on realized LeavingParkingEvent charges.
-    */
-  private[beam] def withQuotedParkingCost(leg: EmbodiedBeamLeg, parkingCostInDollars: Double): EmbodiedBeamLeg = {
-    leg.copy(
-      cost = leg.cost + parkingCostInDollars,
-      quotedParkingCost = leg.quotedParkingCost + parkingCostInDollars
-    )
-  }
 
   /**
     * Returns the effective tour vehicle of a parent tour strategy for subtour inheritance.
