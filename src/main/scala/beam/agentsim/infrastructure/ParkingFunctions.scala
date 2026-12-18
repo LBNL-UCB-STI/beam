@@ -44,6 +44,8 @@ class ParkingFunctions(
       seed
     ) {
 
+  private val rng: Random = new Random(seed)
+
   override protected val mnlMultiplierParameters: Map[ParkingMNL.Parameters, UtilityFunctionOperation] = Map(
     ParkingMNL.Parameters.RangeAnxietyCost -> UtilityFunctionOperation.Multiplier(
       mnlParkingConfig.params.rangeAnxietyMultiplier
@@ -145,7 +147,7 @@ class ParkingFunctions(
       case _ =>
         // didn't find any stalls, so, as a last resort, create a very expensive stall
         val (newStall, zone) =
-          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, new Random(seed), inquiry.parkingActivityType)
+          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, rng, inquiry.parkingActivityType)
         ParkingZoneSearch.ParkingZoneSearchResult(newStall, zone)
     }
     Some(output)
@@ -171,7 +173,7 @@ class ParkingFunctions(
       val availability = parkingZone.availability
       if (linkQuadTree.nonEmpty || tazTreeMap.tazListContainsGeoms) {
         ParkingStallSampling.linkBasedSampling(
-          new Random(seed),
+          rng,
           inquiry.destinationUtm.loc,
           tazTreeMap.tazToLinkIdMapping.get(taz.tazId),
           distanceFunction,
@@ -181,7 +183,7 @@ class ParkingFunctions(
         )
       } else {
         val coord: Coord = ParkingStallSampling.availabilityAwareSampling(
-          new Random(seed),
+          rng,
           inquiry.destinationUtm.loc,
           taz,
           availability,

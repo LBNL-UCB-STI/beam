@@ -113,6 +113,8 @@ class RideHailDepotFunctions(
     hasStalls && isFastCharger && hasLowSOC
   }
 
+  private val rng: Random = new Random(seed)
+
   /**
     * Generic method that specifies the behavior when MNL returns a ParkingZoneSearchResult
     * @param parkingZoneSearchResult ParkingZoneSearchResult
@@ -143,7 +145,7 @@ class RideHailDepotFunctions(
       case _ =>
         // didn't find any stalls, so, as a last resort, create a very expensive stall
         val (newStall, defaultZone) =
-          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, new Random(seed), inquiry.parkingActivityType)
+          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, rng, inquiry.parkingActivityType)
         ParkingZoneSearch.ParkingZoneSearchResult(newStall, defaultZone)
     }
     Some(output)

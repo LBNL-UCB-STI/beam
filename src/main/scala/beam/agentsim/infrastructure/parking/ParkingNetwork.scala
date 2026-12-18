@@ -52,9 +52,9 @@ abstract class ParkingNetwork(parkingZones: Map[Id[ParkingZoneId], ParkingZone])
     */
   def processReleaseParkingStall(release: ReleaseParkingStall): Boolean = {
     val parkingZoneId = release.stall.parkingZoneId
-    val released: Boolean = if (parkingZoneId == ParkingZone.DefaultParkingZone.parkingZoneId) {
+    val released: Boolean = if (ParkingZone.isInfiniteParkingZone(parkingZoneId)) {
       // this is an infinitely available resource; no update required
-      logger.debug("Releasing a stall in the default/emergency zone")
+      logger.debug("Releasing a stall in the default/emergency/obstructive zone")
       true
     } else if (!parkingZones.contains(parkingZoneId)) {
       logger.debug("Attempting to release stall in zone {} which is an illegal parking zone id", parkingZoneId)

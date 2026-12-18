@@ -574,6 +574,97 @@ class ZonalParkingManagerSpec
     }
   }
 
+  describe("ParkingFunctions RNG reuse") {
+    it("should not repeat identical offsets across consecutive lastResortStall or sampling inquiries") {
+      val tazTreeMap = ZonalParkingManagerSpec
+        .mockTazTreeMap(
+          coords = List((coordCenterOfUTM, 10000)),
+          startAtId = 1,
+          xMin = 167000,
+          yMin = 0,
+          xMax = 833000,
+          yMax = 10000000,
+          scenarioCRS = geo.localCRS
+        )
+        .get
+
+      val emptyParkingDescription: Iterator[String] = Iterator.single(ParkingZoneFileUtils.ParkingFileHeader)
+      val emptyManager = ZonalParkingManagerSpec.mockZonalParkingManager(
+        beamConfig,
+        tazTreeMap,
+        geo,
+        emptyParkingDescription,
+        boundingBox,
+        randomSeed
+      )
+      val r1 = emptyManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 1))
+      val r2 = emptyManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 2))
+      r1.stall.locationUTM should not be r2.stall.locationUTM
+
+      val nonLinkParkingDescription: Iterator[String] =
+        """taz,parkingType,pricingModel,chargingPointType,numStalls,feeInCents,reservedFor
+          |1,Workplace,FlatFee,None,10,0,
+          |""".stripMargin.split("\n").toIterator
+      val samplingManager = ZonalParkingManagerSpec.mockZonalParkingManager(
+        beamConfig,
+        tazTreeMap,
+        geo,
+        nonLinkParkingDescription,
+        boundingBox,
+        randomSeed
+      )
+      val s1 = samplingManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 3))
+      val s2 = samplingManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 4))
+      s1.stall.locationUTM should not be s2.stall.locationUTM
+    }
+  }
+
+  describe("Special infinite parking zones") {
+    it("should treat Default, Emergency, and Obstructive parking zones as infinite on claim and release") {
+      val infiniteZones = Seq(
+        ParkingZone.DefaultParkingZone,
+        ParkingZone.EmergencyParkingZone,
+        ParkingZone.ObstructiveParkingZone
+      )
+      infiniteZones.foreach { zone =>
+        val initialStalls = zone.stallsAvailable
+        (0 until ParkingZone.UbiquitousParkingAvailability + 10).foreach { _ =>
+          ParkingZone.claimStall(zone) shouldBe true
+        }
+        zone.stallsAvailable shouldBe initialStalls
+        ParkingZone.releaseStall(zone) shouldBe true
+        zone.stallsAvailable shouldBe initialStalls
+      }
+
+      val tazTreeMap = ZonalParkingManagerSpec
+        .mockTazTreeMap(
+          coords = List((coordCenterOfUTM, 10000)),
+          startAtId = 1,
+          xMin = 167000,
+          yMin = 0,
+          xMax = 833000,
+          yMax = 10000000,
+          scenarioCRS = geo.localCRS
+        )
+        .get
+      val zpm = ZonalParkingManagerSpec.mockZonalParkingManager(
+        beamConfig,
+        tazTreeMap,
+        geo,
+        Iterator.single(ParkingZoneFileUtils.ParkingFileHeader),
+        boundingBox,
+        randomSeed
+      )
+      val emergencyStall = ParkingStall.lastResortStall(coordCenterOfUTM, new Random(0), ParkingActivityType.Working)._1
+      val obstructiveStall =
+        ParkingStall
+          .obstructiveStallAtLocation(coordCenterOfUTM, Id.create("1", classOf[TAZ]), ParkingActivityType.Working)
+          ._1
+      zpm.processReleaseParkingStall(beam.agentsim.Resource.ReleaseParkingStall(emergencyStall, 0)) shouldBe true
+      zpm.processReleaseParkingStall(beam.agentsim.Resource.ReleaseParkingStall(obstructiveStall, 0)) shouldBe true
+    }
+  }
+
   private def assertVehicleManager(
     zpm: ParkingNetwork,
     coord: Coord,

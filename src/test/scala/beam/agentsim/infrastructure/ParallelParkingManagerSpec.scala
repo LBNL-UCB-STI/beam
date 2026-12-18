@@ -16,7 +16,9 @@ import beam.sim.common.GeoUtilsImpl
 import beam.sim.config.BeamConfig
 import beam.utils.TestConfigUtils.testConfig
 import com.typesafe.config.ConfigFactory
-import org.locationtech.jts.geom.Envelope
+import org.locationtech.jts.geom.prep.PreparedGeometryFactory
+import org.locationtech.jts.geom.{Coordinate, Envelope, GeometryFactory}
+import org.matsim.api.core.v01.network.Link
 import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.core.utils.collections.QuadTree
 import org.scalatest.BeforeAndAfterAll
@@ -376,6 +378,78 @@ class ParallelParkingManagerSpec
         ParkingType.Public,
         VehicleManager.AnyManager
       )
+    }
+  }
+
+  describe("ParallelParkingManager with overlapping convex hulls sharing a TAZ") {
+    it("should restore released stall capacity to the claiming worker instead of leaking") {
+      val tazCoord = new Coord(500000, 5000000)
+      val tazTreeMap = ZonalParkingManagerSpec
+        .mockTazTreeMap(
+          coords = List((tazCoord, 10000)),
+          startAtId = 1,
+          xMin = 167000,
+          yMin = 0,
+          xMax = 833000,
+          yMax = 10000000,
+          scenarioCRS = geo.localCRS
+        )
+        .get
+
+      val oneParkingOption: Iterator[String] =
+        """taz,parkingType,pricingModel,chargingPointType,numStalls,feeInCents,reservedFor,parkingZoneId
+          |1,Workplace,FlatFee,None,1,500,,zone1
+          |""".stripMargin.split("\n").toIterator
+      val parking = ParkingZoneFileUtils.fromIterator(oneParkingOption, Some(beamConfig), None, new Random(randomSeed))
+      val zones = parking.zones.toMap
+      val zone = zones(ParkingZone.createId("zone1"))
+
+      val gf = new GeometryFactory()
+      val pgf = new PreparedGeometryFactory()
+      val overlappingPolygon = gf.createPolygon(
+        Array(
+          new Coordinate(499000, 4999000),
+          new Coordinate(501000, 4999000),
+          new Coordinate(501000, 5001000),
+          new Coordinate(499000, 5001000),
+          new Coordinate(499000, 4999000)
+        )
+      )
+      val hull = pgf.create(overlappingPolygon)
+      val tazes = tazTreeMap.getTAZs.toVector
+      // Two clusters with overlapping convex hulls both containing TAZ 1:
+      // inquiries match workers(0) via convexHull.contains, while tazToWorker(1) maps to workers(1).
+      val clusters = Vector(
+        ParallelParkingManager.ParkingCluster(tazes, tazCoord, hull, "0", Map.empty[Id[Link], Link]),
+        ParallelParkingManager.ParkingCluster(tazes, tazCoord, hull, "1", Map.empty[Id[Link], Link])
+      )
+
+      val ppm = new ParallelParkingManager(
+        zones,
+        tazTreeMap,
+        clusters,
+        geo.distUTMInMeters,
+        boundingBox,
+        beamConfig.beam.agentsim.agents.parking.search.params,
+        beamConfig.beam.agentsim.agents.parking.fractionOfSameTypeZones,
+        beamConfig.beam.agentsim.agents.parking.minNumberOfSameTypeZones,
+        randomSeed,
+        beamConfig.beam.agentsim.agents.parking.multinomialLogit,
+        beamConfig.beam.agentsim.agents.parking.estimatedMinParkingDurationInSeconds
+      )
+
+      val inquiry1 = ParkingInquiry.init(SpaceTime(tazCoord, 0), "work", triggerId = 1)
+      val response1 = ppm.processParkingInquiry(inquiry1)
+      response1.stall.parkingZoneId shouldBe zone.parkingZoneId
+      zone.stallsAvailable shouldBe 0
+
+      ppm.processReleaseParkingStall(ReleaseParkingStall(response1.stall, 100)) shouldBe true
+      zone.stallsAvailable shouldBe 1
+
+      val inquiry2 = ParkingInquiry.init(SpaceTime(tazCoord, 100), "work", triggerId = 2)
+      val response2 = ppm.processParkingInquiry(inquiry2)
+      response2.stall.parkingZoneId shouldBe zone.parkingZoneId
+      zone.stallsAvailable shouldBe 0
     }
   }
 
