@@ -21,10 +21,26 @@ case class EmbodiedBeamLeg(
   unbecomeDriverOnCompletion: Boolean,
   isPooledTrip: Boolean = false,
   rideHailManagerName: Option[String] = None,
-  replanningPenalty: Double = 0
+  replanningPenalty: Double = 0,
+  quotedParkingCost: Double = 0.0
 ) {
   val isRideHail: Boolean = BeamVehicle.isRidehailVehicle(beamVehicleId)
   def is(ofMode: BeamMode): Boolean = beamLeg.mode == ofMode
+
+  /**
+    * Returns a copy of this leg with any quoted parking fee excluded from `cost` and `quotedParkingCost` reset to zero.
+    */
+  def withoutQuotedParkingCost: EmbodiedBeamLeg = {
+    if (quotedParkingCost == 0.0) {
+      this
+    } else {
+      val updatedCost = cost - quotedParkingCost
+      copy(
+        cost = if (cost >= 0.0 && updatedCost < 0.0) 0.0 else updatedCost,
+        quotedParkingCost = 0.0
+      )
+    }
+  }
 }
 
 object EmbodiedBeamLeg {
@@ -126,9 +142,11 @@ object EmbodiedBeamLeg {
         startTime = firstLeg.beamLeg.startTime + firstLeg.beamLeg.duration,
         duration = secondDuration
       ),
-      cost = 0
+      cost = 0,
+      quotedParkingCost = 0.0
     )
     assert((firstLeg.cost + secondLeg.cost).equals(leg.cost))
+    assert((firstLeg.quotedParkingCost + secondLeg.quotedParkingCost).equals(leg.quotedParkingCost))
     assert(firstLeg.beamLeg.duration + secondLeg.beamLeg.duration == leg.beamLeg.duration)
     assert(
       Math.abs(
