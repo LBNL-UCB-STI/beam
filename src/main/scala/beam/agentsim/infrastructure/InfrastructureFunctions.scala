@@ -28,6 +28,8 @@ abstract class InfrastructureFunctions(
   seed: Int
 ) extends StrictLogging {
 
+  protected val rng: Random = new Random(seed)
+
   val zoneCollections: Map[Id[TAZ], ParkingZoneCollection] =
     ParkingZoneSearch.createZoneCollections(parkingZones.values.toSeq)
 
@@ -233,6 +235,12 @@ abstract class InfrastructureFunctions(
     zoneCollections.get(parkingZone.tazId).foreach(_.releaseZone(parkingZone))
     result
   }
+
+  private[infrastructure] def syncClaimedZone(parkingZone: ParkingZone): Unit =
+    zoneCollections.get(parkingZone.tazId).foreach(_.claimZone(parkingZone))
+
+  private[infrastructure] def syncReleasedZone(parkingZone: ParkingZone): Unit =
+    zoneCollections.get(parkingZone.tazId).foreach(_.releaseZone(parkingZone))
 }
 
 object InfrastructureFunctions {

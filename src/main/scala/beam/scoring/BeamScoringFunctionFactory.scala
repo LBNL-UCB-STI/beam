@@ -86,7 +86,9 @@ class BeamScoringFunctionFactory @Inject() (
       override def handleEvent(event: Event): Unit = {
         event match {
           case modeChoiceEvent: ModeChoiceEvent =>
-            trips.append(modeChoiceEvent.chosenTrip)
+            // Quoted parking fees were added on top of leg.cost in ChoosesMode for within-day mode choice;
+            // strip them here so realized parking charges are counted once via LeavingParkingEvent.
+            trips.append(modeChoiceEvent.chosenTrip.withoutQuotedParkingCost)
           case e: ReplanningEvent if trips.isEmpty =>
             // FIXME? What's a reason of sending a scoring function at replanning?
             if (e.getReason.startsWith("HouseholdVehicleNotAvailable")) {

@@ -64,6 +64,88 @@ class ParallelParkingManager(
   private val tazToWorker: Map[Id[_], Worker] =
     mapTazToWorker(workers) + (TAZ.EmergencyTAZId -> emergencyWorker) + (TAZ.DefaultTAZId -> emergencyWorker)
 
+  private val workersByTaz: Map[Id[TAZ], Vector[Worker]] =
+    workers
+      .flatMap(worker => worker.cluster.tazes.view.map(_.tazId -> worker))
+      .groupBy(_._1)
+      .map { case (tazId, pairs) => tazId -> pairs.map(_._2) }
+
+  // Tracks which worker claimed each finite parking zone using reference equality (`eq`) so releases restore
+  // capacity to the claiming worker's zoneCollections without triggering structural Worker hashing.
+  private final class ZoneClaims(var primary: Worker, var primaryCount: Int = 1) {
+    private var others: ArrayBuffer[(Worker, Int)] = _
+
+    def add(worker: Worker): Unit = {
+      if (primary eq worker) {
+        primaryCount += 1
+      } else if (primaryCount == 0) {
+        primary = worker
+        primaryCount = 1
+      } else {
+        if (others == null) others = ArrayBuffer.empty[(Worker, Int)]
+        val idx = others.indexWhere(_._1 eq worker)
+        if (idx >= 0) {
+          val (w, count) = others(idx)
+          others(idx) = (w, count + 1)
+        } else {
+          others += ((worker, 1))
+        }
+      }
+    }
+
+    def take(): Worker = {
+      val worker = primary
+      primaryCount -= 1
+      if (primaryCount <= 0) {
+        if (others != null && others.nonEmpty) {
+          val (nextWorker, nextCount) = others.remove(others.length - 1)
+          if (others.isEmpty) others = null
+          primary = nextWorker
+          primaryCount = nextCount
+        } else {
+          primary = null
+        }
+      }
+      worker
+    }
+
+    def isEmpty: Boolean = primaryCount <= 0 && (others == null || others.isEmpty)
+  }
+
+  private val claimsLock = new Object()
+
+  private val claimsByZone = scala.collection.mutable.HashMap.empty[Id[ParkingZoneId], ZoneClaims]
+
+  private def recordClaim(zoneId: Id[ParkingZoneId], worker: Worker): Unit = claimsLock.synchronized {
+    claimsByZone.get(zoneId) match {
+      case Some(claims) => claims.add(worker)
+      case None         => claimsByZone.put(zoneId, new ZoneClaims(worker))
+    }
+  }
+
+  private def takeClaimingWorker(zoneId: Id[ParkingZoneId]): Option[Worker] = claimsLock.synchronized {
+    claimsByZone.get(zoneId).map { claims =>
+      val worker = claims.take()
+      if (claims.isEmpty) claimsByZone.remove(zoneId)
+      worker
+    }
+  }
+
+  private def syncSiblingZoneCollections(
+    zoneId: Id[ParkingZoneId],
+    originWorker: Worker,
+    syncAction: (ParkingNetwork, ParkingZone) => Unit
+  ): Unit = {
+    parkingZones.get(zoneId).foreach { zone =>
+      val siblings = workersByTaz.getOrElse(zone.tazId, Vector.empty)
+      if (siblings.size > 1) {
+        siblings.foreach { sibling =>
+          if (sibling ne originWorker) syncAction(sibling.actor, zone)
+        }
+      }
+    }
+  }
+
   protected def createWorker(cluster: ParkingCluster): Worker = {
     val subTazTreeMap = TAZTreeMap(
       cluster.tazes,
@@ -102,7 +184,13 @@ class ParallelParkingManager(
     }
     val worker = foundCluster.orElse(tazToWorker.get(findTazId(inquiry))).get
     parallelizationCounterOption.map(_.count(worker.cluster.presentation))
-    worker.actor.processParkingInquiry(inquiry)
+    val (response, claimed) = worker.actor.processParkingInquiryAndClaimStatus(inquiry)
+    val zoneId = response.stall.parkingZoneId
+    if (claimed && !ParkingZone.isInfiniteParkingZone(zoneId)) {
+      recordClaim(zoneId, worker)
+      syncSiblingZoneCollections(zoneId, worker, _.syncClaimedZone(_))
+    }
+    response
   }
 
   /**
@@ -112,11 +200,21 @@ class ParallelParkingManager(
   override def processReleaseParkingStall(release: ReleaseParkingStall): Boolean = {
     val tazId = release.stall.tazId
     val parkingZoneId = release.stall.parkingZoneId
-    tazToWorker.get(tazId) match {
-      case Some(worker) => worker.actor.processReleaseParkingStall(release)
-      case None =>
-        logger.error(s"No TAZ with id $tazId, zone id = $parkingZoneId. Cannot release.")
-        false
+    if (ParkingZone.isInfiniteParkingZone(parkingZoneId)) {
+      logger.debug("Releasing a stall in the default/emergency/obstructive zone")
+      true
+    } else {
+      takeClaimingWorker(parkingZoneId).orElse(tazToWorker.get(tazId)) match {
+        case Some(worker) =>
+          val released = worker.actor.processReleaseParkingStall(release)
+          if (released) {
+            syncSiblingZoneCollections(parkingZoneId, worker, _.syncReleasedZone(_))
+          }
+          released
+        case None =>
+          logger.error(s"No TAZ with id $tazId, zone id = $parkingZoneId. Cannot release.")
+          false
+      }
     }
   }
 
