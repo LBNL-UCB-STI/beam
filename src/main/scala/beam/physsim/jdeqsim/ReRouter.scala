@@ -243,9 +243,6 @@ class ReRouter(val workerParams: R5Parameters, val beamServices: BeamServices) e
 }
 
 object ReRouter {
-  private[jdeqsim] def resolveTollChoice(leg: Leg, enforceActivitySimTollChoice: Boolean): Option[TollChoice] =
-    if (enforceActivitySimTollChoice) TollChoice.fromLeg(leg) else None
-
   private[jdeqsim] def buildRoutingRequest(
     originUTM: Coord,
     destinationUTM: Coord,
@@ -266,6 +263,6 @@ object ReRouter {
       attributesOfIndividual = attributesOfIndividual,
       streetVehiclesUseIntermodalUse = Access,
       triggerId = -1,
-      tollChoice = resolveTollChoice(leg, enforceActivitySimTollChoice)
+      tollChoice = if (enforceActivitySimTollChoice) TollChoice.fromLeg(leg) else None
     )
 }

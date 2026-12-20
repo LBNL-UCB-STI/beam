@@ -39,26 +39,36 @@ class ReRouterTollChoiceSpec extends AnyWordSpecLike with Matchers {
     "forward TollChoice.Free and TollChoice.Toll when enforceActivitySimTollChoice is true" in {
       val freeLeg = PopulationUtils.createLeg("car")
       TollChoice.writeToLeg(freeLeg, TollChoice.Free)
-      buildRequest(freeLeg, enforceActivitySimTollChoice = true).tollChoice shouldBe Some(TollChoice.Free)
+      val freeReq = buildRequest(freeLeg, enforceActivitySimTollChoice = true)
+      freeReq.tollChoice shouldBe Some(TollChoice.Free)
+      freeReq.timeValueOfMoney shouldBe TollChoice.Free.timeValueOfMoney
 
       val tollLeg = PopulationUtils.createLeg("car")
       TollChoice.writeToLeg(tollLeg, TollChoice.Toll)
-      buildRequest(tollLeg, enforceActivitySimTollChoice = true).tollChoice shouldBe Some(TollChoice.Toll)
+      val tollReq = buildRequest(tollLeg, enforceActivitySimTollChoice = true)
+      tollReq.tollChoice shouldBe Some(TollChoice.Toll)
+      tollReq.timeValueOfMoney shouldBe TollChoice.Toll.timeValueOfMoney
     }
 
     "forward None when leg has no toll_choice attribute even if enforcement is true" in {
       val leg = PopulationUtils.createLeg("car")
-      buildRequest(leg, enforceActivitySimTollChoice = true).tollChoice shouldBe None
+      val req = buildRequest(leg, enforceActivitySimTollChoice = true)
+      req.tollChoice shouldBe None
+      req.timeValueOfMoney shouldBe req.agentTimeValueOfMoney
     }
 
     "forward None when enforceActivitySimTollChoice is false" in {
       val freeLeg = PopulationUtils.createLeg("car")
       TollChoice.writeToLeg(freeLeg, TollChoice.Free)
-      buildRequest(freeLeg, enforceActivitySimTollChoice = false).tollChoice shouldBe None
+      val freeReq = buildRequest(freeLeg, enforceActivitySimTollChoice = false)
+      freeReq.tollChoice shouldBe None
+      freeReq.timeValueOfMoney shouldBe freeReq.agentTimeValueOfMoney
 
       val tollLeg = PopulationUtils.createLeg("car")
       TollChoice.writeToLeg(tollLeg, TollChoice.Toll)
-      buildRequest(tollLeg, enforceActivitySimTollChoice = false).tollChoice shouldBe None
+      val tollReq = buildRequest(tollLeg, enforceActivitySimTollChoice = false)
+      tollReq.tollChoice shouldBe None
+      tollReq.timeValueOfMoney shouldBe tollReq.agentTimeValueOfMoney
     }
   }
 }
