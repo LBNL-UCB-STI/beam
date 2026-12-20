@@ -19,6 +19,8 @@ import beam.physsim.cchRoutingAssignment.RoutingFrameworkTravelTimeCalculator;
 import beam.physsim.cchRoutingAssignment.RoutingFrameworkWrapperImpl;
 import beam.router.BeamRouter;
 import beam.router.FreeFlowTravelTime;
+import beam.router.TollChoice;
+import beam.router.TollChoice$;
 import beam.sim.BeamConfigChangesObservable;
 import beam.sim.BeamConfigChangesObserver;
 import beam.sim.BeamServices;
@@ -675,7 +677,66 @@ public class AgentSimToPhysSimPlanConverter implements BasicEventHandler, Metric
 
     public Population generatePopulation() {
         createLastActivityOfDayForPopulation();
+        copyTollChoiceToPhysSimPlans();
         return jdeqsimPopulation;
+    }
+
+    private void copyTollChoiceToPhysSimPlans() {
+        if (!beamConfig.beam().agentsim().agents().modalBehaviors().enforceActivitySimTollChoice()) {
+            return;
+        }
+
+        Map<Id<Person>, List<Leg>> agentSimCarLegsCache = new HashMap<>();
+        int copiedLegs = 0;
+
+        for (Person physSimPerson : jdeqsimPopulation.getPersons().values()) {
+            Plan physSimPlan = physSimPerson.getSelectedPlan();
+            if (physSimPlan == null) {
+                continue;
+            }
+
+            // Group per vehicle/clone so clones are matched independently against the base driver's plan.
+            Map<Id<Person>, List<Leg>> baseDriverToPhysSimCarLegs = new HashMap<>();
+            for (Leg leg : getCarLegs(physSimPlan)) {
+                Object driverIdRaw = leg.getAttributes().getAttribute(ATTRIBUTE_DRIVER_ID);
+                if (driverIdRaw == null) {
+                    continue;
+                }
+                Id<Person> baseDriverId = Id.createPersonId(getBaseDriverId(driverIdRaw.toString()));
+                baseDriverToPhysSimCarLegs.computeIfAbsent(baseDriverId, id -> new ArrayList<>()).add(leg);
+            }
+
+            for (Map.Entry<Id<Person>, List<Leg>> entry : baseDriverToPhysSimCarLegs.entrySet()) {
+                Id<Person> baseDriverId = entry.getKey();
+                List<Leg> agentSimCarLegs = agentSimCarLegsCache.computeIfAbsent(baseDriverId, id -> {
+                    Person agentSimDriverPerson = agentSimScenario.getPopulation().getPersons().get(id);
+                    if (agentSimDriverPerson == null || agentSimDriverPerson.getSelectedPlan() == null) {
+                        return Collections.emptyList();
+                    }
+                    return sortLegsByDepartureTime(getCarLegs(agentSimDriverPerson.getSelectedPlan()));
+                });
+                if (agentSimCarLegs.isEmpty()) {
+                    continue;
+                }
+
+                List<Leg> physSimCarLegs = sortLegsByDepartureTime(entry.getValue());
+                if (physSimCarLegs.isEmpty()) {
+                    continue;
+                }
+
+                for (LegMatch match : matchLegsForSynchronization(agentSimCarLegs, physSimCarLegs)) {
+                    Option<TollChoice> maybeTollChoice = TollChoice$.MODULE$.fromLeg(match.sourceLeg);
+                    if (maybeTollChoice.isDefined()) {
+                        TollChoice$.MODULE$.writeToLeg(match.targetLeg, maybeTollChoice.get());
+                        copiedLegs++;
+                    }
+                }
+            }
+        }
+
+        if (copiedLegs > 0) {
+            log.info("Copied ActivitySim toll_choice onto {} physsim car legs.", copiedLegs);
+        }
     }
 
     public void startPhysSim(IterationEndsEvent iterationEndsEvent, TravelTime initialTravelTime) {

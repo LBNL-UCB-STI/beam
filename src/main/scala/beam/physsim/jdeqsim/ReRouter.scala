@@ -11,13 +11,14 @@ import beam.agentsim.infrastructure.parking.ParkingZone
 import beam.router.BeamRouter.IntermodalUse._
 import beam.router.BeamRouter.{RoutingRequest, RoutingResponse}
 import beam.router.Modes.BeamMode.CAR
+import beam.router.TollChoice
 import beam.router.r5.{R5Parameters, R5Wrapper}
 import beam.sim.BeamServices
 import beam.sim.population.AttributesOfIndividual
 import beam.utils.{ProfilingUtils, Statistics}
 import com.google.common.util.concurrent.ThreadFactoryBuilder
 import com.typesafe.scalalogging.StrictLogging
-import org.matsim.api.core.v01.Coord
+import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.api.core.v01.population.{Leg, Person, Population}
 import org.matsim.core.population.routes.{NetworkRoute, RouteUtils}
 import org.matsim.core.router.util.TravelTime
@@ -218,16 +219,16 @@ class ReRouter(val workerParams: R5Parameters, val beamServices: BeamServices) e
       val streetVehicles = Vector(carStreetVeh)
       val maybeAttributes: Option[AttributesOfIndividual] =
         Option(person.getCustomAttributes.get("beam-attributes").asInstanceOf[AttributesOfIndividual])
-      val routingRequest = RoutingRequest(
+      val routingRequest = ReRouter.buildRoutingRequest(
         originUTM = startCoord,
         destinationUTM = endCoord,
         departureTime = departTime,
-        withTransit = false,
-        personId = Some(person.getId),
+        personId = person.getId,
         streetVehicles = streetVehicles,
         attributesOfIndividual = maybeAttributes,
-        streetVehiclesUseIntermodalUse = Access,
-        triggerId = -1
+        leg = leg,
+        enforceActivitySimTollChoice =
+          beamServices.beamConfig.beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice
       )
       val maybeRoutingResponse = Try(r5.calcRoute(routingRequest))
       ElementIndexToRoutingResponse(idx, maybeRoutingResponse)
@@ -239,4 +240,32 @@ class ReRouter(val workerParams: R5Parameters, val beamServices: BeamServices) e
     val r5EdgeCoord = beamServices.geo.coordOfR5Edge(beamServices.beamScenario.transportNetwork.streetLayer, linkId)
     beamServices.geo.wgs2Utm(r5EdgeCoord)
   }
+}
+
+object ReRouter {
+  private[jdeqsim] def resolveTollChoice(leg: Leg, enforceActivitySimTollChoice: Boolean): Option[TollChoice] =
+    if (enforceActivitySimTollChoice) TollChoice.fromLeg(leg) else None
+
+  private[jdeqsim] def buildRoutingRequest(
+    originUTM: Coord,
+    destinationUTM: Coord,
+    departureTime: Int,
+    personId: Id[Person],
+    streetVehicles: Vector[StreetVehicle],
+    attributesOfIndividual: Option[AttributesOfIndividual],
+    leg: Leg,
+    enforceActivitySimTollChoice: Boolean
+  ): RoutingRequest =
+    RoutingRequest(
+      originUTM = originUTM,
+      destinationUTM = destinationUTM,
+      departureTime = departureTime,
+      withTransit = false,
+      personId = Some(personId),
+      streetVehicles = streetVehicles,
+      attributesOfIndividual = attributesOfIndividual,
+      streetVehiclesUseIntermodalUse = Access,
+      triggerId = -1,
+      tollChoice = resolveTollChoice(leg, enforceActivitySimTollChoice)
+    )
 }

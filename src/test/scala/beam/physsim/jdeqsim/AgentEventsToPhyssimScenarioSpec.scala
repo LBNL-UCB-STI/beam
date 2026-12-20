@@ -1,9 +1,11 @@
 package beam.physsim.jdeqsim
 
+import beam.router.TollChoice
+import beam.sim.config.BeamConfig
 import beam.sim.{BeamConfigChangesObservable, BeamHelper}
 import beam.utils.EventReader.fromXmlFile
 import beam.utils.TestConfigUtils.testConfig
-import com.typesafe.config.Config
+import com.typesafe.config.{Config, ConfigValueFactory}
 import org.matsim.api.core.v01.Id
 import org.matsim.api.core.v01.events.Event
 import org.matsim.api.core.v01.network.Link
@@ -232,7 +234,192 @@ class AgentEventsToPhyssimScenarioSpec extends AnyWordSpecLike with Matchers {
         population.getPersons.remove(physsimVehicleId)
       }
     }
+    "copy ActivitySim toll_choice onto matching physsim car legs and clones when enforced" in {
+      val networkLinkIds = matsimScenario.getNetwork.getLinks.keySet().asScala.toVector
+      networkLinkIds.size should be >= 6
+
+      val route1 = Seq(networkLinkIds(0), networkLinkIds(1), networkLinkIds(2))
+      val route2 = Seq(networkLinkIds(3), networkLinkIds(4), networkLinkIds(5))
+
+      val driverId = Id.createPersonId("tc-driver")
+      val unsetDriverId = Id.createPersonId("tc-driver-unset")
+      val conflictDriverId = Id.createPersonId("tc-driver-conflict")
+
+      val vehId = Id.createPersonId("tc-veh")
+      val cloneVehId = Id.createPersonId("tc-veh_clone0")
+      val unsetVehId = Id.createPersonId("tc-veh-unset")
+      val conflictVehId = Id.createPersonId("tc-veh-conflict")
+
+      val agentDriver = createPersonWithTwoCarLegs(
+        driverId,
+        route1,
+        route2,
+        firstDepartureTime = 1000.0,
+        secondDepartureTime = 2000.0,
+        firstTravelTime = 100.0,
+        secondTravelTime = 150.0,
+        firstTripId = "tc-trip-1",
+        secondTripId = "tc-trip-2"
+      )
+      val agentDriverLegs = getCarLegs(agentDriver)
+      TollChoice.writeToLeg(agentDriverLegs.head, TollChoice.Free)
+      TollChoice.writeToLeg(agentDriverLegs(1), TollChoice.Toll)
+
+      val unsetAgentDriver =
+        createPersonWithSingleCarLeg(unsetDriverId, route1, departureTime = 1000.0, travelTime = 100.0, Some("u-1"))
+
+      val conflictAgentDriver = createPersonWithSingleCarLeg(
+        conflictDriverId,
+        route1,
+        departureTime = 1000.0,
+        travelTime = 100.0,
+        Some("agent-trip")
+      )
+      TollChoice.writeToLeg(getCarLegs(conflictAgentDriver).head, TollChoice.Toll)
+
+      matsimScenario.getPopulation.addPerson(agentDriver)
+      matsimScenario.getPopulation.addPerson(unsetAgentDriver)
+      matsimScenario.getPopulation.addPerson(conflictAgentDriver)
+
+      val converter = createConverterWithTollChoiceEnforcement(enabled = true)
+      val converterPop = getConverterPopulation(converter)
+
+      val physVeh = createPersonWithTwoCarLegs(
+        vehId,
+        route1,
+        route2,
+        firstDepartureTime = 1010.0,
+        secondDepartureTime = 2020.0,
+        firstTravelTime = 110.0,
+        secondTravelTime = 160.0,
+        firstTripId = "tc-trip-1",
+        secondTripId = "tc-trip-2"
+      )
+      getCarLegs(physVeh).foreach(_.getAttributes.putAttribute("driver_id", driverId.toString))
+
+      val cloneVeh = createPersonWithTwoCarLegs(
+        cloneVehId,
+        route1,
+        route2,
+        firstDepartureTime = 1400.0,
+        secondDepartureTime = 2500.0,
+        firstTravelTime = 110.0,
+        secondTravelTime = 160.0,
+        firstTripId = "tc-trip-1",
+        secondTripId = "tc-trip-2"
+      )
+      getCarLegs(cloneVeh).foreach(_.getAttributes.putAttribute("driver_id", s"${driverId}_clone0"))
+
+      val unsetVeh =
+        createPersonWithSingleCarLeg(unsetVehId, route1, departureTime = 1000.0, travelTime = 100.0, Some("u-1"))
+      getCarLegs(unsetVeh).foreach(_.getAttributes.putAttribute("driver_id", unsetDriverId.toString))
+
+      val conflictVeh = createPersonWithSingleCarLeg(
+        conflictVehId,
+        route1,
+        departureTime = 1000.0,
+        travelTime = 100.0,
+        Some("physsim-trip")
+      )
+      getCarLegs(conflictVeh).foreach(_.getAttributes.putAttribute("driver_id", conflictDriverId.toString))
+
+      converterPop.addPerson(physVeh)
+      converterPop.addPerson(cloneVeh)
+      converterPop.addPerson(unsetVeh)
+      converterPop.addPerson(conflictVeh)
+
+      try {
+        val resultPop = converter.generatePopulation()
+        val physLegs = getCarLegs(resultPop.getPersons.get(vehId))
+        TollChoice.fromLeg(physLegs.head) shouldBe Some(TollChoice.Free)
+        TollChoice.fromLeg(physLegs(1)) shouldBe Some(TollChoice.Toll)
+
+        val cloneLegs = getCarLegs(resultPop.getPersons.get(cloneVehId))
+        TollChoice.fromLeg(cloneLegs.head) shouldBe Some(TollChoice.Free)
+        TollChoice.fromLeg(cloneLegs(1)) shouldBe Some(TollChoice.Toll)
+
+        val unsetLegs = getCarLegs(resultPop.getPersons.get(unsetVehId))
+        TollChoice.fromLeg(unsetLegs.head) shouldBe None
+        unsetLegs.head.getAttributes.getAttribute(TollChoice.LegAttributeName) shouldBe null
+
+        val conflictLegs = getCarLegs(resultPop.getPersons.get(conflictVehId))
+        TollChoice.fromLeg(conflictLegs.head) shouldBe None
+        conflictLegs.head.getAttributes.getAttribute(TollChoice.LegAttributeName) shouldBe null
+
+        // Source agentSim legs remain unchanged.
+        TollChoice.fromLeg(agentDriverLegs.head) shouldBe Some(TollChoice.Free)
+        TollChoice.fromLeg(agentDriverLegs(1)) shouldBe Some(TollChoice.Toll)
+      } finally {
+        matsimScenario.getPopulation.getPersons.remove(driverId)
+        matsimScenario.getPopulation.getPersons.remove(unsetDriverId)
+        matsimScenario.getPopulation.getPersons.remove(conflictDriverId)
+      }
+    }
+    "not copy ActivitySim toll_choice onto physsim car legs when enforcement is disabled" in {
+      val networkLinkIds = matsimScenario.getNetwork.getLinks.keySet().asScala.toVector
+      networkLinkIds.size should be >= 3
+
+      val route1 = Seq(networkLinkIds(0), networkLinkIds(1), networkLinkIds(2))
+      val driverId = Id.createPersonId("tc-disabled-driver")
+      val vehId = Id.createPersonId("tc-disabled-veh")
+
+      val agentDriver =
+        createPersonWithSingleCarLeg(driverId, route1, departureTime = 1000.0, travelTime = 100.0, Some("d-1"))
+      TollChoice.writeToLeg(getCarLegs(agentDriver).head, TollChoice.Free)
+      matsimScenario.getPopulation.addPerson(agentDriver)
+
+      val converter = createConverterWithTollChoiceEnforcement(enabled = false)
+      val converterPop = getConverterPopulation(converter)
+
+      val physVeh =
+        createPersonWithSingleCarLeg(vehId, route1, departureTime = 1000.0, travelTime = 100.0, Some("d-1"))
+      getCarLegs(physVeh).foreach(_.getAttributes.putAttribute("driver_id", driverId.toString))
+      converterPop.addPerson(physVeh)
+
+      try {
+        val resultPop = converter.generatePopulation()
+        val physLeg = getCarLegs(resultPop.getPersons.get(vehId)).head
+        TollChoice.fromLeg(physLeg) shouldBe None
+        physLeg.getAttributes.getAttribute(TollChoice.LegAttributeName) shouldBe null
+      } finally {
+        matsimScenario.getPopulation.getPersons.remove(driverId)
+      }
+    }
   }
+
+  private def createConverterWithTollChoiceEnforcement(enabled: Boolean): AgentSimToPhysSimPlanConverter = {
+    val obs = new BeamConfigChangesObservable(execCfg.beamConfig, Some(configPath))
+    val converter = new AgentSimToPhysSimPlanConverter(
+      new EventsManagerImpl,
+      beamScenario.transportNetwork,
+      beamSvc.matsimServices.getControlerIO,
+      matsimScenario,
+      beamSvc,
+      obs,
+      None
+    )
+    val updatedConfig = BeamConfig(
+      beamTypesafeConfig
+        .withValue(
+          "beam.agentsim.agents.modalBehaviors.enforceActivitySimTollChoice",
+          ConfigValueFactory.fromAnyRef(enabled)
+        )
+        .resolve()
+    )
+    converter.update(obs, updatedConfig)
+    converter
+  }
+
+  private def getConverterPopulation(converter: AgentSimToPhysSimPlanConverter): Population = {
+    val field = classOf[AgentSimToPhysSimPlanConverter].getDeclaredField("jdeqsimPopulation")
+    field.setAccessible(true)
+    field.get(converter).asInstanceOf[Population]
+  }
+
+  private def getCarLegs(person: Person): Vector[Leg] =
+    person.getSelectedPlan.getPlanElements.asScala.collect {
+      case leg: Leg if leg.getMode.equalsIgnoreCase("car") => leg
+    }.toVector
 
   private def createPersonWithSingleCarLeg(
     personId: Id[Person],
