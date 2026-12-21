@@ -292,6 +292,88 @@ class R5WrapperSpec extends AbstractSfLightSpec("R5WrapperSpec") with Matchers {
 
       response.itineraries.exists(_.tripClassifier == WALK) should be(false)
     }
+
+    "offset McRaptor transit search window by access buffer so DRIVE_TRANSIT itineraries are not dropped" in {
+      R5Wrapper.transitSearchTimeWindow(departureTime = 27840, accessBufferSeconds = 300) should be((28140, 28201))
+      R5Wrapper.transitSearchTimeWindow(departureTime = 27840, accessBufferSeconds = 0) should be((27840, 27901))
+      R5Wrapper.transitSearchTimeWindow(
+        departureTime = 27840,
+        accessBufferSeconds = 300,
+        walkToVehicleDurationSeconds = 45
+      ) should be((28185, 28246))
+
+      val r5Wrapper = getR5Wrapper
+      val origin = new Location(551642.4729978561, 4180839.138663753)
+      val destination = new Location(556473.040858, 4176278.494490)
+
+      // Check multiple departure times across a 5-minute (300s) window so DRIVE_TRANSIT
+      // itineraries cannot be dropped by subtracting accessBufferTimeSeconds.car = 300.
+      val departureTimes = Seq(27600, 27660, 27720, 27780, 27840)
+      departureTimes.foreach { time =>
+        val streetVehicles = Vector(
+          StreetVehicle(
+            Id.createVehicleId("body"),
+            Id.create("BODY-TYPE-DEFAULT", classOf[BeamVehicleType]),
+            SpaceTime(origin, time),
+            WALK,
+            asDriver = true,
+            needsToCalculateCost = false
+          ),
+          StreetVehicle(
+            Id.createVehicleId("car"),
+            carVehicleType.id,
+            SpaceTime(origin, time),
+            CAR,
+            asDriver = true,
+            needsToCalculateCost = true
+          )
+        )
+
+        val driveTransitRequest = RoutingRequest(
+          origin,
+          destination,
+          time,
+          withTransit = true,
+          streetVehicles = streetVehicles,
+          requestedMode = Some(BeamMode.DRIVE_TRANSIT),
+          streetVehiclesUseIntermodalUse = IntermodalUse.Access,
+          triggerId = 0
+        )
+        val driveTransitResponse =
+          r5Wrapper.calcRoute(driveTransitRequest, buildDirectCarRoute = true, buildDirectWalkRoute = true)
+        val driveTransitItins = driveTransitResponse.itineraries.filter(_.tripClassifier == BeamMode.DRIVE_TRANSIT)
+        withClue(s"Expected DRIVE_TRANSIT itinerary at departureTime=$time: ") {
+          driveTransitItins should not be empty
+        }
+        driveTransitItins.foreach { itin =>
+          itin.legs.foreach { leg =>
+            leg.beamLeg.startTime should be >= time
+          }
+        }
+
+        // Open-choice request with both WALK and CAR vehicles must preserve both WALK_TRANSIT and DRIVE_TRANSIT.
+        val openRequest = RoutingRequest(
+          origin,
+          destination,
+          time,
+          withTransit = true,
+          streetVehicles = streetVehicles,
+          requestedMode = None,
+          streetVehiclesUseIntermodalUse = IntermodalUse.Access,
+          triggerId = 0
+        )
+        val openResponse = r5Wrapper.calcRoute(openRequest, buildDirectCarRoute = true, buildDirectWalkRoute = true)
+        withClue(s"Expected both DRIVE_TRANSIT and WALK_TRANSIT in open request at departureTime=$time: ") {
+          openResponse.itineraries.exists(_.tripClassifier == BeamMode.DRIVE_TRANSIT) should be(true)
+          openResponse.itineraries.exists(_.tripClassifier == BeamMode.WALK_TRANSIT) should be(true)
+        }
+        openResponse.itineraries.foreach { itin =>
+          itin.legs.foreach { leg =>
+            leg.beamLeg.startTime should be >= time
+          }
+        }
+      }
+    }
   }
 }
 

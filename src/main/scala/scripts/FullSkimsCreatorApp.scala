@@ -258,7 +258,56 @@ object FullSkimsCreatorApp extends App with BeamHelper {
     }
   }
 
-  private def buildCliOverrides(params: InputParameters): String = {
+  case class ResolvedSkimModes(
+    activeBeamModes: Seq[BeamMode],
+    withTransit: Boolean,
+    buildDirectWalkRoute: Boolean,
+    buildDirectCarRoute: Boolean,
+    generateReturnTrips: Boolean,
+    bifurcateTolls: Boolean,
+    canonicalModesBuilt: String
+  )
+
+  def resolveSkimModes(
+    modesToBuildDrive: Boolean,
+    modesToBuildWalk: Boolean,
+    modesToBuildTransit: Boolean,
+    hasDriveTransit: Boolean,
+    skimsKind: String,
+    explicitGenerateReturnTrips: Option[Boolean],
+    explicitBifurcateTolls: Option[Boolean]
+  ): ResolvedSkimModes = {
+    val isActivitySim =
+      skimsKind == "activitySim" || skimsKind == "activitySimOmx" || skimsKind == "activitySimZarr" || skimsKind == "zarr"
+    val generateReturnTrips = explicitGenerateReturnTrips.getOrElse {
+      hasDriveTransit || (modesToBuildDrive && modesToBuildTransit)
+    }
+    val bifurcateTolls = explicitBifurcateTolls.getOrElse {
+      isActivitySim && modesToBuildDrive
+    }
+    val modeSet = scala.collection.mutable.SortedSet.empty[String]
+    if (modesToBuildDrive) modeSet += "drive"
+    if (modesToBuildWalk) modeSet += "walk"
+    if (modesToBuildTransit) modeSet += "transit"
+    if (hasDriveTransit) modeSet += "drive_transit"
+
+    val modes = scala.collection.mutable.ArrayBuffer.empty[BeamMode]
+    if (modesToBuildDrive || hasDriveTransit) modes += BeamMode.CAR
+    if (modesToBuildWalk || modesToBuildTransit) modes += BeamMode.WALK
+    if (modes.isEmpty) modes ++= Seq(BeamMode.CAR, BeamMode.WALK)
+
+    ResolvedSkimModes(
+      activeBeamModes = modes.toSeq,
+      withTransit = modesToBuildTransit || hasDriveTransit,
+      buildDirectWalkRoute = modesToBuildWalk,
+      buildDirectCarRoute = modesToBuildDrive,
+      generateReturnTrips = generateReturnTrips,
+      bifurcateTolls = bifurcateTolls,
+      canonicalModesBuilt = modeSet.mkString(",")
+    )
+  }
+
+  def buildCliOverrides(params: InputParameters): String = {
     val overrides = new StringBuilder()
     val prefix = "beam.urbansim.backgroundODSkimsCreator"
 
@@ -277,11 +326,11 @@ object FullSkimsCreatorApp extends App with BeamHelper {
       overrides.append(s"$prefix.peakHours = $hours\n")
     }
     params.modesToBuild.foreach { v =>
-      // modesToBuild is comma-separated, e.g., "drive,walk" or just "drive" or "drive_transit"
-      val modes = v.split(",").map(_.trim.toLowerCase)
-      val drive = modes.contains("drive") || modes.contains("drive_transit")
+      // modesToBuild is comma-separated, e.g., "drive,walk", "transit", or "drive_transit"
+      val modes = v.split(",").map(_.trim.toLowerCase).filter(_.nonEmpty).toSet
+      val drive = modes.contains("drive")
       val walk = modes.contains("walk")
-      val transit = modes.contains("transit") || modes.contains("drive_transit")
+      val transit = modes.contains("transit")
       overrides.append(s"$prefix.modesToBuild.drive = $drive\n")
       overrides.append(s"$prefix.modesToBuild.walk = $walk\n")
       overrides.append(s"$prefix.modesToBuild.transit = $transit\n")
@@ -340,28 +389,29 @@ object FullSkimsCreatorApp extends App with BeamHelper {
       if (params.parallelism > 0) s"${params.parallelism} (explicit)" else "auto-scale (80% of CPUs)"
     logger.info(s"Parallelism: $parallelismInfo")
 
-    val modesStr = params.modesToBuild.getOrElse("")
-    val hasDriveTransit = modesStr.toLowerCase.contains("drive_transit")
+    val modesSet = params.modesToBuild
+      .map(_.split(",").map(_.trim.toLowerCase).filter(_.nonEmpty).toSet)
+      .getOrElse(Set.empty)
+    val resolvedModes = resolveSkimModes(
+      modesToBuildDrive = backgroundODSkimsCreatorConfig.modesToBuild.drive,
+      modesToBuildWalk = backgroundODSkimsCreatorConfig.modesToBuild.walk,
+      modesToBuildTransit = backgroundODSkimsCreatorConfig.modesToBuild.transit,
+      hasDriveTransit = modesSet.contains("drive_transit"),
+      skimsKind = backgroundODSkimsCreatorConfig.skimsKind,
+      explicitGenerateReturnTrips = params.generateReturnTrips,
+      explicitBifurcateTolls = params.bifurcateTolls
+    )
 
-    val shouldGenerateReturnTrips = params.generateReturnTrips.getOrElse {
-      hasDriveTransit || (backgroundODSkimsCreatorConfig.modesToBuild.drive && backgroundODSkimsCreatorConfig.modesToBuild.transit)
+    if (resolvedModes.withTransit && !resolvedModes.activeBeamModes.contains(BeamMode.CAR)) {
+      logger.info(
+        "modesToBuild enables transit without drive_transit/drive; Stage 1 will build walk-access transit (WLK_*_WLK) only. Include 'drive_transit' to build DRV_*_WLK and WLK_*_DRV."
+      )
     }
 
     val skimsKind = backgroundODSkimsCreatorConfig.skimsKind
-    val isActivitySim =
-      skimsKind == "activitySim" || skimsKind == "activitySimOmx" || skimsKind == "activitySimZarr" || skimsKind == "zarr"
-    val shouldBifurcateTolls = params.bifurcateTolls.getOrElse {
-      isActivitySim && (backgroundODSkimsCreatorConfig.modesToBuild.drive || modesStr.toLowerCase.contains("drive"))
-    }
-
-    val canonicalModesBuilt = {
-      val modeSet = scala.collection.mutable.SortedSet.empty[String]
-      if (backgroundODSkimsCreatorConfig.modesToBuild.drive) modeSet += "drive"
-      if (backgroundODSkimsCreatorConfig.modesToBuild.walk) modeSet += "walk"
-      if (backgroundODSkimsCreatorConfig.modesToBuild.transit) modeSet += "transit"
-      if (hasDriveTransit) modeSet += "drive_transit"
-      modeSet.mkString(",")
-    }
+    val shouldGenerateReturnTrips = resolvedModes.generateReturnTrips
+    val shouldBifurcateTolls = resolvedModes.bifurcateTolls
+    val canonicalModesBuilt = resolvedModes.canonicalModesBuilt
 
     val canonicalPeakHours = BackgroundFullSkimsCreator
       .getPeakHoursFromConfig(beamServices)
@@ -383,27 +433,16 @@ object FullSkimsCreatorApp extends App with BeamHelper {
 
     implicit val ec = actorSystem.dispatcher
 
-    val activeBeamModes = {
-      val modes = scala.collection.mutable.ArrayBuffer.empty[BeamMode]
-      if (backgroundODSkimsCreatorConfig.modesToBuild.drive || hasDriveTransit) modes += BeamMode.CAR
-      if (backgroundODSkimsCreatorConfig.modesToBuild.walk || hasDriveTransit) modes += BeamMode.WALK
-      if (modes.isEmpty) {
-        if (backgroundODSkimsCreatorConfig.modesToBuild.transit) modes += BeamMode.WALK
-        else modes ++= Seq(BeamMode.CAR, BeamMode.WALK)
-      }
-      modes.toSeq
-    }
-
     val skimsCreator = new BackgroundFullSkimsCreator(
       beamServices = beamServices,
       beamScenario = beamServices.beamScenario,
       ODs = ODs,
       abstractSkimmer = skimmer,
       travelTime = travelTime,
-      beamModes = activeBeamModes,
-      withTransit = backgroundODSkimsCreatorConfig.modesToBuild.transit || hasDriveTransit,
-      buildDirectWalkRoute = backgroundODSkimsCreatorConfig.modesToBuild.walk,
-      buildDirectCarRoute = backgroundODSkimsCreatorConfig.modesToBuild.drive,
+      beamModes = resolvedModes.activeBeamModes,
+      withTransit = resolvedModes.withTransit,
+      buildDirectWalkRoute = resolvedModes.buildDirectWalkRoute,
+      buildDirectCarRoute = resolvedModes.buildDirectCarRoute,
       calculationTimeoutHours = backgroundODSkimsCreatorConfig.calculationTimeoutHours,
       parallelism = params.parallelism,
       generateReturnTrips = shouldGenerateReturnTrips,
