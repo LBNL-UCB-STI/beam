@@ -4,10 +4,11 @@ import akka.actor.ActorSystem
 import akka.testkit.{ImplicitSender, TestKit}
 import beam.agentsim.Resource.ReleaseParkingStall
 import beam.agentsim.agents.BeamvilleFixtures
+import beam.agentsim.agents.freight.FreightActivityType
 import beam.agentsim.agents.vehicles.VehicleManager
 import beam.agentsim.agents.vehicles.VehicleManager.ReservedFor
 import beam.agentsim.events.SpaceTime
-import beam.agentsim.infrastructure.ParkingInquiry.ParkingActivityType
+import beam.agentsim.infrastructure.ParkingInquiry.{ParkingActivityType, ParkingSearchMode}
 import beam.agentsim.infrastructure.parking._
 import beam.agentsim.infrastructure.taz.{SearchQuadTree, TAZ, TAZTreeMap}
 import beam.sim.BeamHelper
@@ -410,6 +411,100 @@ class HierarchicalParkingManagerSpec
         "1",
         VehicleManager.AnyManager
       )
+    }
+  }
+
+  describe("HierarchicalParkingManager with ObstructiveParkingZone and RNG progression") {
+    it("should handle ObstructiveParkingZone with a non-empty tazId on inquiry and release") {
+      val tazTreeMap = ZonalParkingManagerSpec
+        .mockTazTreeMap(
+          coords = List((coordCenterOfUTM, 10000)),
+          startAtId = 1,
+          xMin = 167000,
+          yMin = 0,
+          xMax = 833000,
+          yMax = 10000000,
+          scenarioCRS = geo.localCRS
+        )
+        .get
+
+      val parkingManager = HierarchicalParkingManager.init(
+        Map.empty[Id[ParkingZoneId], ParkingZone],
+        tazTreeMap,
+        geo.distUTMInMeters,
+        searchDistancesConfig.copy(searchDoubleParkingRadius = 100.0),
+        boundingBox,
+        randomSeed,
+        beamConfig.beam.agentsim.agents.parking.multinomialLogit,
+        beamConfig.beam.agentsim.agents.parking.estimatedMinParkingDurationInSeconds,
+        checkThatNumberOfStallsMatch = true
+      )
+
+      val inquiry = ParkingInquiry.init(
+        centerSpaceTime,
+        FreightActivityType.Unloading.toString,
+        searchMode = ParkingSearchMode.DoubleParkingAllowed,
+        triggerId = 11
+      )
+      val response = parkingManager.processParkingInquiry(inquiry)
+      response.stall.tazId shouldBe Id.create(1, classOf[TAZ])
+      response.stall.parkingZoneId shouldBe ParkingZone.ObstructiveParkingZone.parkingZoneId
+      response.stall.parkingType shouldBe ParkingType.DoubleParking
+      parkingManager.processReleaseParkingStall(ReleaseParkingStall(response.stall, 0)) shouldBe true
+    }
+
+    it("should advance RNG across consecutive lastResortStall and sampling inquiries") {
+      val tazTreeMap = ZonalParkingManagerSpec
+        .mockTazTreeMap(
+          coords = List((coordCenterOfUTM, 10000)),
+          startAtId = 1,
+          xMin = 167000,
+          yMin = 0,
+          xMax = 833000,
+          yMax = 10000000,
+          scenarioCRS = geo.localCRS
+        )
+        .get
+
+      val emptyManager = HierarchicalParkingManager.init(
+        Map.empty[Id[ParkingZoneId], ParkingZone],
+        tazTreeMap,
+        geo.distUTMInMeters,
+        searchDistancesConfig,
+        boundingBox,
+        randomSeed,
+        beamConfig.beam.agentsim.agents.parking.multinomialLogit,
+        beamConfig.beam.agentsim.agents.parking.estimatedMinParkingDurationInSeconds,
+        checkThatNumberOfStallsMatch = true
+      )
+      val r1 = emptyManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 1))
+      val r2 = emptyManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 2))
+      r1.stall.locationUTM should not be r2.stall.locationUTM
+
+      val nonLinkParkingDescription: Iterator[String] =
+        """taz,parkingType,pricingModel,chargingPointType,numStalls,feeInCents,reservedFor
+          |1,Workplace,FlatFee,None,10,0,
+          |""".stripMargin.split("\n").toIterator
+      val parking = ParkingZoneFileUtils.fromIterator(
+        nonLinkParkingDescription,
+        Some(beamConfig),
+        None,
+        new Random(randomSeed)
+      )
+      val samplingManager = HierarchicalParkingManager.init(
+        parking.zones.toMap,
+        tazTreeMap,
+        geo.distUTMInMeters,
+        searchDistancesConfig,
+        boundingBox,
+        randomSeed,
+        beamConfig.beam.agentsim.agents.parking.multinomialLogit,
+        beamConfig.beam.agentsim.agents.parking.estimatedMinParkingDurationInSeconds,
+        checkThatNumberOfStallsMatch = true
+      )
+      val s1 = samplingManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 3))
+      val s2 = samplingManager.processParkingInquiry(ParkingInquiry.init(centerSpaceTime, "work", triggerId = 4))
+      s1.stall.locationUTM should not be s2.stall.locationUTM
     }
   }
 

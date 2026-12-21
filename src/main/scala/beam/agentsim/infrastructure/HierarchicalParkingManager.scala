@@ -38,6 +38,8 @@ class HierarchicalParkingManager(
   checkThatNumberOfStallsMatch: Boolean = false
 ) extends ParkingNetwork(parkingZones) {
 
+  private val rng: Random = new Random(seed)
+
   protected val (tazParkingZones, linkZoneToTazZoneMap) =
     convertToTazParkingZones(
       parkingZones
@@ -89,7 +91,8 @@ class HierarchicalParkingManager(
       searchFunctions.get.searchForParkingStall(inquiry)
 
     val (parkingStall: ParkingStall, parkingZone: ParkingZone) =
-      if (TAZ.isSpecialTazId(tazParkingStall.tazId)) tazParkingStall -> ParkingZone.DefaultParkingZone
+      if (TAZ.isSpecialTazId(tazParkingStall.tazId) || ParkingZone.isInfiniteParkingZone(tazParkingZone.parkingZoneId))
+        tazParkingStall -> tazParkingZone
       else {
         val descriptionToZone = tazSearchMap(tazParkingZone.tazId)
         findAppropriateLinkParkingZoneWithinTaz(tazParkingZone, descriptionToZone, inquiry.destinationUtm.loc) match {
@@ -105,7 +108,7 @@ class HierarchicalParkingManager(
               tazParkingZone
             )
             val (newStall, _) =
-              ParkingStall.lastResortStall(inquiry.destinationUtm.loc, new Random(seed), inquiry.parkingActivityType)
+              ParkingStall.lastResortStall(inquiry.destinationUtm.loc, rng, inquiry.parkingActivityType)
             newStall
         }
       }
@@ -159,9 +162,9 @@ class HierarchicalParkingManager(
     */
   override def processReleaseParkingStall(release: ReleaseParkingStall): Boolean = {
     val parkingZoneId = release.stall.parkingZoneId
-    if (parkingZoneId == ParkingZone.DefaultParkingZone.parkingZoneId) {
+    if (ParkingZone.isInfiniteParkingZone(parkingZoneId)) {
       // this is an infinitely available resource; no update required
-      logger.debug("Releasing a stall in the default/emergency zone")
+      logger.debug("Releasing a stall in the default/emergency/obstructive zone")
       true
     } else if (!parkingZones.contains(parkingZoneId)) {
       logger.debug("Attempting to release stall in zone {} which is an illegal parking zone id", parkingZoneId)

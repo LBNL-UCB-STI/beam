@@ -611,8 +611,9 @@ class ModeChoiceMultinomialLogit(
     overrideAttributes: Boolean = false
   ): Double =
     trips.map { case (trip, mods) =>
+      val tripWithoutQuotedParking = trip.withoutQuotedParkingCost
       val modeChoiceData = altsToModeCostTimeTransfers(
-        IndexedSeq(trip),
+        IndexedSeq(tripWithoutQuotedParking),
         attributesOfIndividual,
         None,
         None

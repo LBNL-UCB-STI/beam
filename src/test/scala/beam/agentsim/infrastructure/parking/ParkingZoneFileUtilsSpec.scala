@@ -7,6 +7,9 @@ import beam.agentsim.infrastructure.parking.ParkingZoneFileUtils.VehicleRestrict
 import beam.agentsim.infrastructure.parking.ParkingZoneFileUtils.VehicleRestrictionKey.CategoryOnly
 import beam.agentsim.infrastructure.parking.ParkingZoneFileUtilsSpec.PositiveTestData
 import beam.agentsim.infrastructure.taz.TAZ
+import beam.sim.config.BeamConfig
+import beam.utils.TestConfigUtils.testConfig
+import com.typesafe.config.ConfigValueFactory
 import org.matsim.api.core.v01.Id
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -93,6 +96,38 @@ class ParkingZoneFileUtilsSpec extends AnyWordSpec with Matchers {
               )
             )
             println(result.zones)
+          }
+        }
+        "parkingCostScalingFactor is 1.0 in config even when agentSampleSizeAsFractionOfPopulation < 1.0" should {
+          "keep parking fees unscaled in test sfbay-base.conf and beam-template.conf" in new PositiveTestData {
+            val sfbayConf = testConfig("test/input/sf-bay/sfbay-base.conf")
+              .withValue("beam.agentsim.agentSampleSizeAsFractionOfPopulation", ConfigValueFactory.fromAnyRef(0.1))
+              .resolve()
+            val sfbayBeamConfig = BeamConfig(sfbayConf)
+            sfbayBeamConfig.beam.agentsim.taz.parkingCostScalingFactor shouldBe 1.0
+
+            val beamvilleConf = testConfig("test/input/beamville/beam.conf")
+              .withValue("beam.agentsim.agentSampleSizeAsFractionOfPopulation", ConfigValueFactory.fromAnyRef(0.1))
+              .resolve()
+            val beamvilleBeamConfig = BeamConfig(beamvilleConf)
+            beamvilleBeamConfig.beam.agentsim.taz.parkingCostScalingFactor shouldBe 1.0
+
+            val pricedRow: Iterator[String] =
+              """taz,parkingType,pricingModel,chargingPointType,numStalls,feeInCents,reservedFor
+                |1,Public,FlatFee,NoCharger,100,1000,
+                |""".stripMargin.split("\n").toIterator
+            val result = ParkingZoneFileUtils.fromIterator(
+              pricedRow,
+              Some(sfbayBeamConfig),
+              None,
+              parkingStallCountScalingFactor = sfbayBeamConfig.beam.agentsim.taz.parkingStallCountScalingFactor,
+              parkingCostScalingFactor = sfbayBeamConfig.beam.agentsim.taz.parkingCostScalingFactor
+            )
+            result.failedRows shouldBe 0
+            result.zones.size shouldBe 1
+            val zone = result.zones.values.head
+            zone.maxStalls shouldBe 10
+            zone.pricingModel shouldBe Some(PricingModel.FlatFee(10.0))
           }
         }
       }
