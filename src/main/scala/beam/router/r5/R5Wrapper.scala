@@ -1460,16 +1460,13 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
                 profileRequest.maxRides = 3
             }
 
-            val modeSpecificBuffer = mode match {
-              case LegMode.WALK         => beamConfig.beam.routing.r5.accessBufferTimeSeconds.walk
-              case LegMode.BICYCLE      => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike
-              case LegMode.BICYCLE_RENT => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike_rent
-              case LegMode.CAR_PARK     => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
-              case LegMode.CAR          => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
-              case _                    => 0
-            }
-            profileRequest.fromTime = request.departureTime
-            profileRequest.toTime = request.departureTime + modeSpecificBuffer + 61
+            val modeSpecificBuffer = transitAccessBufferSeconds(mode, mainRouteRideHailTransit)
+            val walkToVehicleDuration =
+              bestAccessVehiclesByR5Mode.get(mode).flatMap(walkToVehicleDurationByVehicle.get).getOrElse(0)
+            val (searchFromTime, searchToTime) =
+              R5Wrapper.transitSearchTimeWindow(request.departureTime, modeSpecificBuffer, walkToVehicleDuration)
+            profileRequest.fromTime = searchFromTime
+            profileRequest.toTime = searchToTime
 
             val accessTimesJava = new java.util.HashMap[LegMode, TIntIntMap]()
             accessTimesJava.put(mode, stopVisitor.stops)
@@ -1585,6 +1582,16 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
         }
         driveTransitDiagnostics.recordTransitPathsCount(transitPaths.size)
 
+        val maxSearchToTime =
+          accessStopsByMode.keysIterator.foldLeft(request.departureTime + 61) { (maxTo, mode) =>
+            val modeBuffer = transitAccessBufferSeconds(mode, mainRouteRideHailTransit)
+            val walkToVeh =
+              bestAccessVehiclesByR5Mode.get(mode).flatMap(walkToVehicleDurationByVehicle.get).getOrElse(0)
+            math.max(maxTo, R5Wrapper.transitSearchTimeWindow(request.departureTime, modeBuffer, walkToVeh)._2)
+          }
+        profileRequest.fromTime = request.departureTime
+        profileRequest.toTime = maxSearchToTime
+
         for (transitPath <- transitPaths) {
           profileResponse.addTransitPath(
             accessRouters.asJava,
@@ -1611,17 +1618,9 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
           .map { itinerary =>
             // Using itinerary start as access leg's startTime
             val access = option.access.get(itinerary.connection.access)
-            val transitAccessBuffer = access.mode match {
-              case _ if option.transit == null => 0
-              case LegMode.WALK                => beamConfig.beam.routing.r5.accessBufferTimeSeconds.walk
-              case LegMode.BICYCLE             => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike
-              case LegMode.BICYCLE_RENT        => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike_rent
-              case LegMode.CAR_PARK            => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
-              case LegMode.CAR if mainRouteRideHailTransit =>
-                beamConfig.beam.routing.r5.accessBufferTimeSeconds.ride_hail
-              case LegMode.CAR => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
-              case _           => 0
-            }
+            val transitAccessBuffer =
+              if (option.transit == null) 0
+              else transitAccessBufferSeconds(access.mode, mainRouteRideHailTransit)
             val tripStartTime = dates
               .toBaseMidnightSeconds(
                 itinerary.startTime,
@@ -2178,6 +2177,18 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
     }
   }
 
+  private def transitAccessBufferSeconds(mode: LegMode, mainRouteRideHailTransit: Boolean): Int =
+    mode match {
+      case LegMode.WALK         => beamConfig.beam.routing.r5.accessBufferTimeSeconds.walk
+      case LegMode.BICYCLE      => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike
+      case LegMode.BICYCLE_RENT => beamConfig.beam.routing.r5.accessBufferTimeSeconds.bike_rent
+      case LegMode.CAR_PARK     => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
+      case LegMode.CAR if mainRouteRideHailTransit =>
+        beamConfig.beam.routing.r5.accessBufferTimeSeconds.ride_hail
+      case LegMode.CAR => beamConfig.beam.routing.r5.accessBufferTimeSeconds.car
+      case _           => 0
+    }
+
   private def searchedModes(
     request: RoutingRequest,
     buildDirectCarRoute: Boolean,
@@ -2576,6 +2587,17 @@ class R5Wrapper(workerParams: R5Parameters, travelTime: TravelTime, travelTimeNo
 }
 
 object R5Wrapper extends StrictLogging {
+
+  private[r5] def transitSearchTimeWindow(
+    departureTime: Int,
+    accessBufferSeconds: Int,
+    walkToVehicleDurationSeconds: Int = 0
+  ): (Int, Int) = {
+    val fromTime = departureTime + walkToVehicleDurationSeconds + accessBufferSeconds
+    // Allow 61 seconds so R5 considers at least one full departure minute.
+    val toTime = fromTime + 61
+    (fromTime, toTime)
+  }
 
   private final class DriveTransitRequestDiagnostics(enabled: Boolean) {
     private[this] var mcRaptorExceptions: Int = 0
