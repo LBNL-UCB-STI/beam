@@ -237,6 +237,66 @@ class TransitDisaggregationAndDualRouterSpec extends AnyWordSpecLike with Matche
       )
       params.directory2 shouldBe Some(Paths.get("/path/to/second/r5"))
     }
+
+    "decouple drive_transit from direct car, walk, and transit flags" in {
+      val params = scripts.FullSkimsCreatorApp.InputParameters(
+        modesToBuild = Some("drive_transit")
+      )
+      val overrides = scripts.FullSkimsCreatorApp.buildCliOverrides(params)
+      overrides should include("modesToBuild.drive = false")
+      overrides should include("modesToBuild.walk = false")
+      overrides should include("modesToBuild.transit = false")
+
+      val resolved = scripts.FullSkimsCreatorApp.resolveSkimModes(
+        modesToBuildDrive = false,
+        modesToBuildWalk = false,
+        modesToBuildTransit = false,
+        hasDriveTransit = true,
+        skimsKind = "activitySimOmx",
+        explicitGenerateReturnTrips = None,
+        explicitBifurcateTolls = None
+      )
+      resolved.activeBeamModes shouldBe Seq(BeamMode.CAR)
+      resolved.withTransit shouldBe true
+      resolved.buildDirectCarRoute shouldBe false
+      resolved.buildDirectWalkRoute shouldBe false
+      resolved.generateReturnTrips shouldBe true
+      resolved.bifurcateTolls shouldBe false
+      resolved.canonicalModesBuilt shouldBe "drive_transit"
+    }
+
+    "keep transit-only as walk-access transit and include both modes for drive_transit,transit" in {
+      val transitOnly = scripts.FullSkimsCreatorApp.resolveSkimModes(
+        modesToBuildDrive = false,
+        modesToBuildWalk = false,
+        modesToBuildTransit = true,
+        hasDriveTransit = false,
+        skimsKind = "activitySimOmx",
+        explicitGenerateReturnTrips = None,
+        explicitBifurcateTolls = None
+      )
+      transitOnly.activeBeamModes shouldBe Seq(BeamMode.WALK)
+      transitOnly.withTransit shouldBe true
+      transitOnly.buildDirectCarRoute shouldBe false
+      transitOnly.buildDirectWalkRoute shouldBe false
+      transitOnly.bifurcateTolls shouldBe false
+
+      val both = scripts.FullSkimsCreatorApp.resolveSkimModes(
+        modesToBuildDrive = false,
+        modesToBuildWalk = false,
+        modesToBuildTransit = true,
+        hasDriveTransit = true,
+        skimsKind = "activitySimOmx",
+        explicitGenerateReturnTrips = None,
+        explicitBifurcateTolls = None
+      )
+      both.activeBeamModes shouldBe Seq(BeamMode.CAR, BeamMode.WALK)
+      both.withTransit shouldBe true
+      both.buildDirectCarRoute shouldBe false
+      both.buildDirectWalkRoute shouldBe false
+      both.generateReturnTrips shouldBe true
+      both.canonicalModesBuilt shouldBe "drive_transit,transit"
+    }
   }
 
   "Auto toll bifurcation and toll metrics (Milestone 4)" should {
