@@ -651,7 +651,8 @@ trait ChoosesMode {
         otherNewAndTourVehicles,
         effectiveCurrentTourStrategy.tourMode,
         nextAct,
-        Some(effectiveCurrentTourStrategy)
+        Some(effectiveCurrentTourStrategy),
+        isSubTour = parentTourStrategy.nonEmpty
       )
 
       if (availableModesGivenTourMode.length == 1) {
@@ -1550,39 +1551,23 @@ trait ChoosesMode {
     availablePersonalStreetVehicles: Vector[VehicleOrToken],
     currentTourMode: Option[BeamTourMode],
     nextActivity: Activity,
-    maybeTourModeChoiceStrategy: Option[TourModeChoiceStrategy] = None,
-    isSubTour: Boolean = false
+    maybeTourModeChoiceStrategy: Option[TourModeChoiceStrategy],
+    isSubTour: Boolean
   ): Seq[BeamMode] = {
-    val maybeTourPersonalVehicle = maybeTourModeChoiceStrategy.flatMap(_.tourVehicle)
-    availableModes.intersect(currentTourMode match {
-      case Some(WALK_BASED)
-          if availablePersonalStreetVehicles
-            .exists(_.vehicle.isMustBeDrivenHome) && isLastTripWithinTour(nextActivity) && !isSubTour =>
-        val requiredEgressModes = availablePersonalStreetVehicles.flatMap {
-          case veh: ActualVehicle =>
-            maybeTourPersonalVehicle match {
-              case Some(tourVehicleId) if veh.id == tourVehicleId =>
-                BeamTourMode.enabledModes.get(veh.streetVehicle.mode)
-              case None if veh.vehicle.isMustBeDrivenHome =>
-                None
-              case Some(tourVehicleId) =>
-                logger.debug(
-                  s"Person person ${this.id} is on a walk tour with the wrong tour vehicle: $tourVehicleId when " +
-                  s"we have access to ${veh.vehicle.id}. Should have already abandoned ${veh.vehicle.id}"
-                )
-                None
-              case _ => Some(currentTourMode.map(_.allowedBeamModes).getOrElse(BeamMode.allModes))
-            }
-          case _ => None
-        }.flatten
-        requiredEgressModes
-      case Some(tourMode) =>
-        tourMode.allowedBeamModesGivenAvailableVehicles(
-          availablePersonalStreetVehicles,
-          isFirstOrLastTripWithinTour(nextActivity)
+    ChoosesMode.availableModesGivenTourMode(
+      availableModes = availableModes,
+      availablePersonalStreetVehicles = availablePersonalStreetVehicles,
+      currentTourMode = currentTourMode,
+      isLastTripWithinTour = isLastTripWithinTour(nextActivity),
+      isFirstOrLastTripWithinTour = isFirstOrLastTripWithinTour(nextActivity),
+      maybeTourPersonalVehicle = maybeTourModeChoiceStrategy.flatMap(_.tourVehicle),
+      isSubTour = isSubTour,
+      onWrongTourVehicle = (tourVehicleId, vehicleId) =>
+        logger.debug(
+          s"Person person ${this.id} is on a walk tour with the wrong tour vehicle: $tourVehicleId when " +
+          s"we have access to $vehicleId. Should have already abandoned $vehicleId"
         )
-      case None => BeamMode.allModes
-    })
+    )
   }
 
   // Note that remainingAvailableVehicles includes all vehicles that were available,
@@ -3129,7 +3114,8 @@ trait ChoosesMode {
       availableVehicles,
       currentTourMode,
       nextAct,
-      Some(getCurrentTourStrategy(choosesModeData.personData))
+      Some(getCurrentTourStrategy(choosesModeData.personData)),
+      isSubTour = getParentTourStrategy(choosesModeData.personData).nonEmpty
     )
 
     var responsePlaceholders = ChoosesModeResponsePlaceholders()
@@ -4107,6 +4093,58 @@ object ChoosesMode {
       }
 
     (recoveredVehicleFromItineraries, recoveredVehicleFromAvailableVehicles)
+  }
+
+  /**
+    * Computes the allowed trip modes given the current tour mode, available personal street vehicles,
+    * trip position within the tour, and whether the agent is on a subtour.
+    *
+    * On a top-level WALK_BASED tour whose personal access vehicle must be driven home, the final leg
+    * requires an egress mode (e.g. DRIVE_TRANSIT or BIKE_TRANSIT). On a WALK_BASED subtour (e.g. an
+    * at-work walk subtour under a CAR_BASED parent tour), the parent tour's personal vehicle must NOT
+    * force or synthesize DRIVE_TRANSIT / BIKE_TRANSIT.
+    */
+  def availableModesGivenTourMode(
+    availableModes: Seq[BeamMode],
+    availablePersonalStreetVehicles: Vector[VehicleOrToken],
+    currentTourMode: Option[BeamTourMode],
+    isLastTripWithinTour: Boolean,
+    isFirstOrLastTripWithinTour: Boolean,
+    maybeTourPersonalVehicle: Option[Id[BeamVehicle]],
+    isSubTour: Boolean,
+    onWrongTourVehicle: (Id[BeamVehicle], Id[BeamVehicle]) => Unit = (_, _) => ()
+  ): Seq[BeamMode] = {
+    availableModes.intersect(currentTourMode match {
+      case Some(WALK_BASED)
+          if availablePersonalStreetVehicles
+            .exists(_.vehicle.isMustBeDrivenHome) && isLastTripWithinTour && !isSubTour =>
+        availablePersonalStreetVehicles.flatMap {
+          case veh: ActualVehicle =>
+            maybeTourPersonalVehicle match {
+              case Some(tourVehicleId) if veh.id == tourVehicleId =>
+                BeamTourMode.enabledModes.get(veh.streetVehicle.mode)
+              case None if veh.vehicle.isMustBeDrivenHome =>
+                None
+              case Some(tourVehicleId) =>
+                onWrongTourVehicle(tourVehicleId, veh.vehicle.id)
+                None
+              case _ => Some(currentTourMode.map(_.allowedBeamModes).getOrElse(BeamMode.allModes))
+            }
+          case _ => None
+        }.flatten
+      case Some(WALK_BASED) if isSubTour =>
+        // Do not synthesize DRIVE_TRANSIT / BIKE_TRANSIT from a parent-tour personal vehicle on a WALK_BASED subtour.
+        WALK_BASED.allowedBeamModesGivenAvailableVehicles(
+          availablePersonalStreetVehicles.filter(_.vehicle.isSharedVehicle),
+          isFirstOrLastTripWithinTour
+        )
+      case Some(tourMode) =>
+        tourMode.allowedBeamModesGivenAvailableVehicles(
+          availablePersonalStreetVehicles,
+          isFirstOrLastTripWithinTour
+        )
+      case None => BeamMode.allModes
+    })
   }
 
   /**

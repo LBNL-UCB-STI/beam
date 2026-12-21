@@ -20,7 +20,9 @@ object NetworkXmlToCSV {
 
     val reader: BufferedReader = IOUtils.getBufferedReader(path)
     try {
-      val loader = XML.withSAXParser(SAXParserFactory.newInstance().newSAXParser())
+      val factory = SAXParserFactory.newInstance()
+      factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+      val loader = XML.withSAXParser(factory.newSAXParser())
       val physimElement = loader.load(reader)
 
       val nodeMap: mutable.Map[String, (_, _)] = mutable.Map()
