@@ -491,6 +491,7 @@ spec.mustRunAfter test
 // finalizedBy must be set at configuration time; whenReady is too late in Gradle 7.5.
 // onlyIf gates spec: run after test when check is in the graph (build/check), or when invoked directly.
 tasks.named('test') {
+    systemProperty 'matsim.preferLocalDtds', 'true'
     finalizedBy spec
 }
 spec.onlyIf {
@@ -789,6 +790,9 @@ applicationDefaultJvmArgs = [
 
         // Logging
         "-Dlogback.configurationFile=${logbackConfig}",
+
+        // Prefer MATSim DTDs bundled on the classpath/filesystem over fetching from matsim.org
+        "-Dmatsim.preferLocalDtds=true",
 
         profilerOption,
         (project.hasProperty('enableJmx') ? jmx : []),
