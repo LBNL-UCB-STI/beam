@@ -4526,6 +4526,59 @@ class PersonWithTourModeSpec
     }
   }
 
+  describe("Walk-based subtour mode availability") {
+    lazy val vehicleType = beamScenario.vehicleTypes(Id.create("beamVilleCar", classOf[BeamVehicleType]))
+    lazy val parentCar = {
+      val car = new BeamVehicle(Id.createVehicleId("parent-work-car"), new Powertrain(0.0), vehicleType)
+      car.setMustBeDrivenHome(true)
+      car
+    }
+
+    it("should keep WALK and exclude DRIVE_TRANSIT on return leg of a WALK_BASED subtour with a parent car") {
+      val modes = ChoosesMode.availableModesGivenTourMode(
+        availableModes = BeamMode.allModes,
+        availablePersonalStreetVehicles = Vector(ActualVehicle(parentCar)),
+        currentTourMode = Some(WALK_BASED),
+        isLastTripWithinTour = true,
+        isFirstOrLastTripWithinTour = true,
+        maybeTourPersonalVehicle = Some(parentCar.id),
+        isSubTour = true
+      )
+      assert(modes.contains(WALK), s"Expected WALK to remain available on subtour return leg, got $modes")
+      assert(
+        !modes.contains(BeamMode.DRIVE_TRANSIT),
+        s"Parent car must NOT synthesize or force DRIVE_TRANSIT on a WALK_BASED subtour, got $modes"
+      )
+    }
+
+    it("should exclude DRIVE_TRANSIT on outbound leg of a WALK_BASED subtour with a parent car") {
+      val modes = ChoosesMode.availableModesGivenTourMode(
+        availableModes = BeamMode.allModes,
+        availablePersonalStreetVehicles = Vector(ActualVehicle(parentCar)),
+        currentTourMode = Some(WALK_BASED),
+        isLastTripWithinTour = false,
+        isFirstOrLastTripWithinTour = true,
+        maybeTourPersonalVehicle = Some(parentCar.id),
+        isSubTour = true
+      )
+      assert(modes.contains(WALK))
+      assert(!modes.contains(BeamMode.DRIVE_TRANSIT))
+    }
+
+    it("should still require DRIVE_TRANSIT on final leg of a top-level WALK_BASED park-and-ride tour") {
+      val modes = ChoosesMode.availableModesGivenTourMode(
+        availableModes = BeamMode.allModes,
+        availablePersonalStreetVehicles = Vector(ActualVehicle(parentCar)),
+        currentTourMode = Some(WALK_BASED),
+        isLastTripWithinTour = true,
+        isFirstOrLastTripWithinTour = true,
+        maybeTourPersonalVehicle = Some(parentCar.id),
+        isSubTour = false
+      )
+      assert(modes === Seq(BeamMode.DRIVE_TRANSIT))
+    }
+  }
+
   override def afterAll(): Unit = {
     super.afterAll()
   }
