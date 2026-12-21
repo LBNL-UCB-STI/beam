@@ -19,6 +19,9 @@ import beam.physsim.cchRoutingAssignment.RoutingFrameworkTravelTimeCalculator;
 import beam.physsim.cchRoutingAssignment.RoutingFrameworkWrapperImpl;
 import beam.router.BeamRouter;
 import beam.router.FreeFlowTravelTime;
+import beam.router.Modes;
+import beam.router.TollChoice;
+import beam.router.TollChoice$;
 import beam.sim.BeamConfigChangesObservable;
 import beam.sim.BeamConfigChangesObserver;
 import beam.sim.BeamServices;
@@ -125,6 +128,7 @@ public class AgentSimToPhysSimPlanConverter implements BasicEventHandler, Metric
     private static final String ATTRIBUTE_REROUTED_BY_MULTI_JDEQ_SIM = "rerouted_by_multi_jdeqsim";
     private static final String ATTRIBUTE_TRIP_ID_UNDERSCORE = "trip_id";
     private static final String ATTRIBUTE_TRIP_ID_CAMEL = "tripId";
+    private static final String SYNTHETIC_TRIP_ID_PREFIX = "depSeq:";
     private static final double ROUTE_SYNC_DEPARTURE_TIME_TOLERANCE_SEC = 180.0;
     private static final int MAX_ROUTE_SYNC_DETAILS_AT_DEBUG = 500;
 
@@ -433,7 +437,7 @@ public class AgentSimToPhysSimPlanConverter implements BasicEventHandler, Metric
 
         if (tripToken == null) {
             long next = driverToSyntheticTripCounter.merge(driverId, 1L, Long::sum);
-            tripToken = "depSeq:" + next;
+            tripToken = SYNTHETIC_TRIP_ID_PREFIX + next;
         }
         driverToCurrentTripToken.put(driverId, tripToken);
     }
@@ -675,7 +679,258 @@ public class AgentSimToPhysSimPlanConverter implements BasicEventHandler, Metric
 
     public Population generatePopulation() {
         createLastActivityOfDayForPopulation();
+        copyTollChoiceToPhysSimPlans();
         return jdeqsimPopulation;
+    }
+
+    private void copyTollChoiceToPhysSimPlans() {
+        if (!beamConfig.beam().agentsim().agents().modalBehaviors().enforceActivitySimTollChoice()) {
+            return;
+        }
+
+        // Only cache across vehicles when PTE cloning is enabled; otherwise each base driver is typically seen once.
+        boolean cacheAgentSimCarLegs = beamConfig.beam().physsim().duplicatePTE().fractionOfEventsToDuplicate() > 0.0;
+        Map<Id<Person>, List<Leg>> agentSimCarLegsCache = cacheAgentSimCarLegs
+                ? new HashMap<>(jdeqsimPopulation.getPersons().size())
+                : null;
+        int copiedLegs = 0;
+
+        for (Person physSimPerson : jdeqsimPopulation.getPersons().values()) {
+            Plan physSimPlan = physSimPerson.getSelectedPlan();
+            if (physSimPlan == null) {
+                continue;
+            }
+
+            // Group per vehicle/clone so clones are matched independently against the base driver's plan.
+            // Fast path avoids HashMap allocation and repeated Id creation for single-driver vehicles.
+            String lastDriverIdRaw = null;
+            Id<Person> lastBaseDriverId = null;
+            List<Leg> singleDriverLegs = null;
+            Map<Id<Person>, List<Leg>> multiDriverLegs = null;
+
+            for (PlanElement element : physSimPlan.getPlanElements()) {
+                if (!(element instanceof Leg)) {
+                    continue;
+                }
+                Leg leg = (Leg) element;
+                if (!isCarMode(leg.getMode())) {
+                    continue;
+                }
+                Object driverIdObj = leg.getAttributes().getAttribute(ATTRIBUTE_DRIVER_ID);
+                if (driverIdObj == null) {
+                    continue;
+                }
+                String driverIdRaw = driverIdObj.toString();
+                if (multiDriverLegs == null) {
+                    if (lastDriverIdRaw == null) {
+                        lastDriverIdRaw = driverIdRaw;
+                        lastBaseDriverId = Id.createPersonId(getBaseDriverId(driverIdRaw));
+                        singleDriverLegs = new ArrayList<>();
+                        singleDriverLegs.add(leg);
+                    } else if (lastDriverIdRaw.equals(driverIdRaw)) {
+                        singleDriverLegs.add(leg);
+                    } else {
+                        Id<Person> baseDriverId = Id.createPersonId(getBaseDriverId(driverIdRaw));
+                        if (lastBaseDriverId.equals(baseDriverId)) {
+                            lastDriverIdRaw = driverIdRaw;
+                            singleDriverLegs.add(leg);
+                        } else {
+                            multiDriverLegs = new HashMap<>();
+                            multiDriverLegs.put(lastBaseDriverId, singleDriverLegs);
+                            List<Leg> legsForDriver = new ArrayList<>();
+                            legsForDriver.add(leg);
+                            multiDriverLegs.put(baseDriverId, legsForDriver);
+                            singleDriverLegs = null;
+                        }
+                    }
+                } else {
+                    Id<Person> baseDriverId = driverIdRaw.equals(lastDriverIdRaw)
+                            ? lastBaseDriverId
+                            : Id.createPersonId(getBaseDriverId(driverIdRaw));
+                    lastDriverIdRaw = driverIdRaw;
+                    lastBaseDriverId = baseDriverId;
+                    multiDriverLegs.computeIfAbsent(baseDriverId, id -> new ArrayList<>()).add(leg);
+                }
+            }
+
+            if (singleDriverLegs != null) {
+                copiedLegs += copyTollChoiceForBaseDriver(lastBaseDriverId, singleDriverLegs, agentSimCarLegsCache);
+            } else if (multiDriverLegs != null) {
+                for (Map.Entry<Id<Person>, List<Leg>> entry : multiDriverLegs.entrySet()) {
+                    copiedLegs += copyTollChoiceForBaseDriver(entry.getKey(), entry.getValue(), agentSimCarLegsCache);
+                }
+            }
+        }
+
+        if (copiedLegs > 0) {
+            log.info("Copied ActivitySim toll_choice onto {} physsim car legs.", copiedLegs);
+        }
+    }
+
+    private int copyTollChoiceForBaseDriver(
+            Id<Person> baseDriverId,
+            List<Leg> physSimCarLegs,
+            Map<Id<Person>, List<Leg>> agentSimCarLegsCache
+    ) {
+        List<Leg> agentSimCarLegs = agentSimCarLegsCache != null
+                ? agentSimCarLegsCache.computeIfAbsent(baseDriverId, this::loadAgentSimCarLegsForTollChoice)
+                : loadAgentSimCarLegsForTollChoice(baseDriverId);
+        if (agentSimCarLegs.isEmpty()) {
+            return 0;
+        }
+
+        sortLegsByDepartureTime(physSimCarLegs);
+        int copiedLegs = 0;
+        for (LegMatch match : matchLegsForTollChoice(agentSimCarLegs, physSimCarLegs)) {
+            Option<TollChoice> maybeTollChoice = TollChoice$.MODULE$.fromLeg(match.sourceLeg);
+            if (maybeTollChoice.isDefined()) {
+                TollChoice$.MODULE$.writeToLeg(match.targetLeg, maybeTollChoice.get());
+                copiedLegs++;
+            }
+        }
+        return copiedLegs;
+    }
+
+    private List<Leg> loadAgentSimCarLegsForTollChoice(Id<Person> baseDriverId) {
+        Person agentSimDriverPerson = agentSimScenario.getPopulation().getPersons().get(baseDriverId);
+        if (agentSimDriverPerson == null || agentSimDriverPerson.getSelectedPlan() == null) {
+            return Collections.emptyList();
+        }
+        List<Leg> carLegs = new ArrayList<>();
+        boolean hasAnyTollChoice = false;
+        for (PlanElement element : agentSimDriverPerson.getSelectedPlan().getPlanElements()) {
+            if (element instanceof Leg) {
+                Leg leg = (Leg) element;
+                String mode = leg.getMode();
+                if (mode != null && Modes.BeamMode$.MODULE$.isCar(mode)) {
+                    carLegs.add(leg);
+                    if (!hasAnyTollChoice && TollChoice$.MODULE$.fromLeg(leg).isDefined()) {
+                        hasAnyTollChoice = true;
+                    }
+                }
+            }
+        }
+        if (!hasAnyTollChoice) {
+            return Collections.emptyList();
+        }
+        return sortLegsByDepartureTime(carLegs);
+    }
+
+    private List<LegMatch> matchLegsForTollChoice(List<Leg> agentSimLegs, List<Leg> physSimLegs) {
+        int agentSize = agentSimLegs.size();
+        int physSize = physSimLegs.size();
+        boolean[] matchedAgent = new boolean[agentSize];
+        boolean[] matchedPhys = new boolean[physSize];
+        List<LegMatch> matches = new ArrayList<>();
+
+        Map<String, List<Integer>> agentIndicesByExactTripId = new HashMap<>();
+        for (int agentIdx = 0; agentIdx < agentSize; agentIdx++) {
+            String tripId = getExactLegTripId(agentSimLegs.get(agentIdx));
+            if (tripId != null) {
+                agentIndicesByExactTripId.computeIfAbsent(tripId, key -> new ArrayList<>()).add(agentIdx);
+            }
+        }
+
+        // Pass 1: exact non-synthetic trip_id match regardless of list size, departure shift, or route type.
+        for (int physIdx = 0; physIdx < physSize; physIdx++) {
+            Leg physLeg = physSimLegs.get(physIdx);
+            String physTripId = getExactLegTripId(physLeg);
+            if (physTripId == null) {
+                continue;
+            }
+            List<Integer> candidates = agentIndicesByExactTripId.get(physTripId);
+            if (candidates == null) {
+                continue;
+            }
+            int bestAgentIdx = -1;
+            double bestDepartureDiff = Double.MAX_VALUE;
+            for (int candidateIdx : candidates) {
+                if (matchedAgent[candidateIdx]) {
+                    continue;
+                }
+                double departureDiff = departureTimeDifferenceOrMax(agentSimLegs.get(candidateIdx), physLeg);
+                if (bestAgentIdx < 0 || departureDiff < bestDepartureDiff) {
+                    bestAgentIdx = candidateIdx;
+                    bestDepartureDiff = departureDiff;
+                }
+            }
+            if (bestAgentIdx >= 0) {
+                matchedAgent[bestAgentIdx] = true;
+                matchedPhys[physIdx] = true;
+                matches.add(new LegMatch(agentSimLegs.get(bestAgentIdx), physLeg, bestAgentIdx, physIdx, true));
+            }
+        }
+
+        // Pass 2: chronological OD + departure-time fallback for remaining unmatched legs (no blind positional matching).
+        int physSearchStart = 0;
+        for (int agentIdx = 0; agentIdx < agentSize; agentIdx++) {
+            if (matchedAgent[agentIdx]) {
+                continue;
+            }
+            Leg agentLeg = agentSimLegs.get(agentIdx);
+            int bestPhysIdx = -1;
+            double bestDepartureDiff = Double.MAX_VALUE;
+            for (int physIdx = physSearchStart; physIdx < physSize; physIdx++) {
+                if (matchedPhys[physIdx]) {
+                    continue;
+                }
+                Leg physLeg = physSimLegs.get(physIdx);
+                if (!legsCompatibleForTollChoiceFallback(agentLeg, physLeg)) {
+                    continue;
+                }
+                double departureDiff = departureTimeDifferenceOrMax(agentLeg, physLeg);
+                if (bestPhysIdx < 0 || departureDiff < bestDepartureDiff) {
+                    bestPhysIdx = physIdx;
+                    bestDepartureDiff = departureDiff;
+                }
+            }
+            if (bestPhysIdx >= 0) {
+                matchedAgent[agentIdx] = true;
+                matchedPhys[bestPhysIdx] = true;
+                matches.add(new LegMatch(agentLeg, physSimLegs.get(bestPhysIdx), agentIdx, bestPhysIdx, false));
+                physSearchStart = bestPhysIdx + 1;
+            }
+        }
+
+        return matches;
+    }
+
+    private boolean legsCompatibleForTollChoiceFallback(Leg agentLeg, Leg physLeg) {
+        if (exactTripIdsConflict(agentLeg, physLeg)) {
+            return false;
+        }
+        if (!(agentLeg.getRoute() instanceof NetworkRoute) || !(physLeg.getRoute() instanceof NetworkRoute)) {
+            return false;
+        }
+        NetworkRoute agentRoute = (NetworkRoute) agentLeg.getRoute();
+        NetworkRoute physRoute = (NetworkRoute) physLeg.getRoute();
+        if (agentRoute.getStartLinkId() == null || agentRoute.getEndLinkId() == null) {
+            return false;
+        }
+        if (physRoute.getStartLinkId() == null || physRoute.getEndLinkId() == null) {
+            return false;
+        }
+        if (!Objects.equals(agentRoute.getStartLinkId(), physRoute.getStartLinkId())) {
+            return false;
+        }
+        if (!Objects.equals(agentRoute.getEndLinkId(), physRoute.getEndLinkId())) {
+            return false;
+        }
+        return legsDepartureTimesCompatible(agentLeg, physLeg);
+    }
+
+    private boolean exactTripIdsConflict(Leg sourceLeg, Leg targetLeg) {
+        String sourceTripId = getExactLegTripId(sourceLeg);
+        String targetTripId = getExactLegTripId(targetLeg);
+        return sourceTripId != null && targetTripId != null && !sourceTripId.equals(targetTripId);
+    }
+
+    private String getExactLegTripId(Leg leg) {
+        String tripId = getLegTripId(leg);
+        if (tripId == null || tripId.startsWith(SYNTHETIC_TRIP_ID_PREFIX)) {
+            return null;
+        }
+        return tripId;
     }
 
     public void startPhysSim(IterationEndsEvent iterationEndsEvent, TravelTime initialTravelTime) {
@@ -1001,9 +1256,24 @@ public class AgentSimToPhysSimPlanConverter implements BasicEventHandler, Metric
     }
 
     private List<Leg> sortLegsByDepartureTime(List<Leg> legs) {
-        List<Leg> sorted = new ArrayList<>(legs);
-        sorted.sort(Comparator.comparingDouble(this::getLegDepartureTime));
-        return sorted;
+        int size = legs.size();
+        if (size <= 1) {
+            return legs;
+        }
+        boolean alreadySorted = true;
+        double prevDep = getLegDepartureTime(legs.get(0));
+        for (int i = 1; i < size; i++) {
+            double currDep = getLegDepartureTime(legs.get(i));
+            if (currDep < prevDep) {
+                alreadySorted = false;
+                break;
+            }
+            prevDep = currDep;
+        }
+        if (!alreadySorted) {
+            legs.sort(Comparator.comparingDouble(this::getLegDepartureTime));
+        }
+        return legs;
     }
 
     private double getLegDepartureTime(Leg leg) {
