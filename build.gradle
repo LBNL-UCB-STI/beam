@@ -461,6 +461,7 @@ task spec(dependsOn: ['testClasses'], type: JavaExec) {
 
     // Install the custom security manager to catch System.exit() when running tests
     jvmArgs "-Djava.security.manager=beam.NoExitForSpecSecurityManager"
+    systemProperty 'matsim.preferLocalDtds', 'true'
 
     args = ['-R', 'build/classes/scala/test',
             '-h', 'build/scalatest-report',
@@ -491,6 +492,7 @@ spec.mustRunAfter test
 // finalizedBy must be set at configuration time; whenReady is too late in Gradle 7.5.
 // onlyIf gates spec: run after test when check is in the graph (build/check), or when invoked directly.
 tasks.named('test') {
+    systemProperty 'matsim.preferLocalDtds', 'true'
     finalizedBy spec
 }
 spec.onlyIf {
@@ -512,12 +514,14 @@ tasks.withType(ProcessResources).configureEach {
 }
 
 task taggedTest(dependsOn: ['testClasses'], type: JavaExec) {
+    systemProperty 'matsim.preferLocalDtds', 'true'
     mainClass = 'org.scalatest.tools.Runner'
     args = ['-R', 'build/classes/scala/test', '-o', '-n'] << (project.findProperty('tags') ?: 'org.scalatest.Ignore')
     classpath = sourceSets.test.runtimeClasspath
 }
 
 task specificTest(dependsOn: ['testClasses'], type: JavaExec) {
+    systemProperty 'matsim.preferLocalDtds', 'true'
     mainClass = 'org.scalatest.tools.Runner'
     args = (['-R', 'build/classes/scala/test', '-oD', '-s'] << (project.findProperty('suite') ?: 'org.scalatest.Ignore')) +
             (project.hasProperty('matches') ? ["-z", project.findProperty('matches')] : [])
@@ -789,6 +793,9 @@ applicationDefaultJvmArgs = [
 
         // Logging
         "-Dlogback.configurationFile=${logbackConfig}",
+
+        // Prefer MATSim DTDs bundled on the classpath/filesystem over fetching from matsim.org
+        "-Dmatsim.preferLocalDtds=true",
 
         profilerOption,
         (project.hasProperty('enableJmx') ? jmx : []),

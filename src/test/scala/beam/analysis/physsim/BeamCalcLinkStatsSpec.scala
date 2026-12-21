@@ -99,7 +99,9 @@ class BeamCalcLinkStatsSpec extends AnyWordSpecLike with Matchers with BeforeAnd
   private def countLinksFromFileXML(pathFile: String) = {
     import scala.xml.XML
     import javax.xml.parsers.SAXParserFactory
-    val loader = XML.withSAXParser(SAXParserFactory.newInstance().newSAXParser())
+    val factory = SAXParserFactory.newInstance()
+    factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    val loader = XML.withSAXParser(factory.newSAXParser())
     (loader.loadFile(pathFile) \\ "network" \ "links" \ "_").length
   }
 
