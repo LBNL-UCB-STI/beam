@@ -17,8 +17,6 @@ import org.matsim.api.core.v01.network.Link
 import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.core.utils.collections.QuadTree
 
-import scala.util.Random
-
 class ParkingFunctions(
   tazTreeMap: TAZTreeMap,
   parkingZones: Map[Id[ParkingZoneId], ParkingZone],
@@ -145,7 +143,7 @@ class ParkingFunctions(
       case _ =>
         // didn't find any stalls, so, as a last resort, create a very expensive stall
         val (newStall, zone) =
-          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, new Random(seed), inquiry.parkingActivityType)
+          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, rng, inquiry.parkingActivityType)
         ParkingZoneSearch.ParkingZoneSearchResult(newStall, zone)
     }
     Some(output)
@@ -171,7 +169,7 @@ class ParkingFunctions(
       val availability = parkingZone.availability
       if (linkQuadTree.nonEmpty || tazTreeMap.tazListContainsGeoms) {
         ParkingStallSampling.linkBasedSampling(
-          new Random(seed),
+          rng,
           inquiry.destinationUtm.loc,
           tazTreeMap.tazToLinkIdMapping.get(taz.tazId),
           distanceFunction,
@@ -181,7 +179,7 @@ class ParkingFunctions(
         )
       } else {
         val coord: Coord = ParkingStallSampling.availabilityAwareSampling(
-          new Random(seed),
+          rng,
           inquiry.destinationUtm.loc,
           taz,
           availability,
@@ -205,7 +203,7 @@ class ParkingFunctions(
     inquiry: ParkingInquiry,
     allowedParkingTypes: Set[ParkingType]
   ): Boolean = {
-    val validParkingType: Boolean = allowedParkingTypes.contains(zone.parkingType)
+    val validParkingType: Boolean = zone.stallsAvailable > 0 && allowedParkingTypes.contains(zone.parkingType)
 
     val isValidTime = validParkingType && {
       val vehicleCategory = inquiry.beamVehicle.map(_.beamVehicleType.vehicleCategory)

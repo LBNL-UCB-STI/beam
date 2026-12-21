@@ -107,6 +107,19 @@ object ParkingZone extends LazyLogging {
     )
   }
 
+  private val infiniteParkingZoneIds: Set[Id[ParkingZoneId]] = Set(
+    DefaultParkingZone.parkingZoneId,
+    ObstructiveParkingZone.parkingZoneId,
+    EmergencyParkingZone.parkingZoneId
+  )
+
+  /**
+    * Returns true if the given parking zone ID represents an infinite-capacity fallback zone
+    * (default, emergency, or obstructive) whose stall counts must not be decremented or exhausted.
+    */
+  def isInfiniteParkingZone(parkingZoneId: Id[ParkingZoneId]): Boolean =
+    infiniteParkingZoneIds.contains(parkingZoneId)
+
   /**
     * creates a new StallValues object
     *
@@ -187,7 +200,7 @@ object ParkingZone extends LazyLogging {
     * @return True|False (representing success) wrapped in an effect type
     */
   def releaseStall(parkingZone: ParkingZone): Boolean =
-    if (parkingZone.parkingZoneId == DefaultParkingZone.parkingZoneId) {
+    if (isInfiniteParkingZone(parkingZone.parkingZoneId)) {
       // this zone does not exist in memory but it has infinitely many stalls to release
       true
     } else if (parkingZone.stallsAvailable + 1 > parkingZone.maxStalls) {
@@ -205,7 +218,7 @@ object ParkingZone extends LazyLogging {
     * @return True|False (representing success) wrapped in an effect type
     */
   def claimStall(parkingZone: ParkingZone): Boolean =
-    if (parkingZone.parkingZoneId == DefaultParkingZone.parkingZoneId) {
+    if (isInfiniteParkingZone(parkingZone.parkingZoneId)) {
       // this zone does not exist in memory but it has infinitely many stalls to release
       true
     } else if (parkingZone.stallsAvailable - 1 >= 0) {

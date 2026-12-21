@@ -41,6 +41,18 @@ case class EmbodiedBeamTrip(legs: IndexedSeq[EmbodiedBeamLeg], router: Option[St
   @transient
   lazy val replanningPenalty: Double = legs.map(_.replanningPenalty).sum
 
+  /**
+    * Returns a copy of this trip with quoted parking fees removed from leg costs so plan scoring
+    * counts realized parking fees solely via LeavingParkingEvent.
+    */
+  def withoutQuotedParkingCost: EmbodiedBeamTrip = {
+    if (legs.exists(_.quotedParkingCost != 0.0)) {
+      copy(legs = legs.map(_.withoutQuotedParkingCost))
+    } else {
+      this
+    }
+  }
+
   val totalTravelTimeInSecs: Int = legs.lastOption.map(_.beamLeg.endTime - legs.head.beamLeg.startTime).getOrElse(0)
   def totalDistanceInM: Double = legs.view.map(_.beamLeg.travelPath.distanceInM).foldLeft(0.0)(_ + _)
 

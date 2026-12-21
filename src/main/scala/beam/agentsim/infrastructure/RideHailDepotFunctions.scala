@@ -16,8 +16,6 @@ import org.matsim.api.core.v01.network.Link
 import org.matsim.api.core.v01.{Coord, Id}
 import org.matsim.core.utils.collections.QuadTree
 
-import scala.util.Random
-
 class RideHailDepotFunctions(
   tazTreeMap: TAZTreeMap,
   parkingZones: Map[Id[ParkingZoneId], ParkingZone],
@@ -143,7 +141,7 @@ class RideHailDepotFunctions(
       case _ =>
         // didn't find any stalls, so, as a last resort, create a very expensive stall
         val (newStall, defaultZone) =
-          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, new Random(seed), inquiry.parkingActivityType)
+          ParkingStall.lastResortStall(inquiry.destinationUtm.loc, rng, inquiry.parkingActivityType)
         ParkingZoneSearch.ParkingZoneSearchResult(newStall, defaultZone)
     }
     Some(output)
