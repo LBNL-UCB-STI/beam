@@ -116,6 +116,25 @@ class ODRequester(
   private val unreachableCoordinates: ConcurrentHashMap.KeySetView[String, java.lang.Boolean] =
     ConcurrentHashMap.newKeySet[String]()
 
+  // For drive_transit-only Stage 1 runs (withTransit=true, no direct car/walk, CAR only),
+  // R5Wrapper requires a WALK vehicle in streetVehicles for post-transit egress while
+  // requestedMode=Some(DRIVE_TRANSIT) restricts access routing to CAR only (no WLK_*_WLK).
+  private[urbansim] def buildStage1VehiclesAndRequestedMode(
+    considerModes: Array[BeamMode],
+    requestTime: Int,
+    srcCoord: Coord
+  ): (Array[StreetVehicle], Option[BeamMode]) = {
+    val isDriveTransitOnly =
+      withTransit && !buildDirectCarRoute && !buildDirectWalkRoute &&
+      considerModes.contains(BeamMode.CAR) && !considerModes.contains(BeamMode.WALK)
+    val baseVehicles = considerModes.map(createStreetVehicle(_, requestTime, srcCoord))
+    if (isDriveTransitOnly) {
+      (baseVehicles :+ createStreetVehicle(BeamMode.WALK, requestTime, srcCoord), Some(BeamMode.DRIVE_TRANSIT))
+    } else {
+      (baseVehicles, None)
+    }
+  }
+
   def route(srcIndex: GeoIndex, dstIndex: GeoIndex, requestTime: Int): ODRequester.Response = {
     val (rawSrcCoord, rawDstCoord) = (srcIndex, dstIndex) match {
       case (h3SrcIndex: H3Index, h3DestIndex: H3Index) =>
@@ -134,7 +153,7 @@ class ODRequester(
     val dist = distanceWithMargin(srcCoord, dstCoord)
     val considerModes: Array[BeamMode] = beamModes.filter(mode => isDistanceWithinRange(mode, dist)).toArray
     val walkDistanceWithinRange = dist < thresholdDistanceForWalkMeters
-    val streetVehicles = considerModes.map(createStreetVehicle(_, requestTime, srcCoord))
+    val (streetVehicles, requestedMode) = buildStage1VehiclesAndRequestedMode(considerModes, requestTime, srcCoord)
     val maybeResponse: Try[RoutingResponse] =
       if (streetVehicles.nonEmpty && (buildDirectCarRoute || buildDirectWalkRoute || withTransit)) Try {
         val routingReq = RoutingRequest(
@@ -143,6 +162,8 @@ class ODRequester(
           departureTime = requestTime,
           withTransit = withTransit,
           streetVehicles = streetVehicles,
+          streetVehiclesUseIntermodalUse = IntermodalUse.Access,
+          requestedMode = requestedMode,
           attributesOfIndividual = Some(if (bifurcateTolls) dummyPersonAttributesFastest else dummyPersonAttributes),
           triggerId = -1
         )
@@ -243,7 +264,7 @@ class ODRequester(
     } else if (workItem.avoidTolls) {
       routeDriveOnly(workItem.srcIndex, workItem.dstIndex, workItem.time, avoidTolls = true)
     } else {
-      val streetVehicles = considerModes.map(createStreetVehicle(_, requestTime, srcCoord))
+      val (streetVehicles, requestedMode) = buildStage1VehiclesAndRequestedMode(considerModes, requestTime, srcCoord)
       val transitModes = workItem.transitCategory.map(_.toR5TransitModes)
 
       val maybeResponse: Try[RoutingResponse] =
@@ -255,6 +276,7 @@ class ODRequester(
             withTransit = withTransit,
             streetVehicles = streetVehicles,
             streetVehiclesUseIntermodalUse = IntermodalUse.Access,
+            requestedMode = requestedMode,
             attributesOfIndividual = Some(if (bifurcateTolls) dummyPersonAttributesFastest else dummyPersonAttributes),
             triggerId = -1,
             transitModes = transitModes
